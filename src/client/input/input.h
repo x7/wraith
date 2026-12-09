@@ -21,6 +21,7 @@ public:
     jobject keybind(const std::string& description) const;
     void click_keybind(JNIEnv* env, jobject binding);
     void set_keybind_down(JNIEnv* env, jobject binding, bool down);
+    bool keybind_held(JNIEnv* env, jobject binding);
 
     bool can_click_keybinds() const {
         return on_tick || keybind_press_time_fid;
@@ -66,6 +67,9 @@ private:
     jmethodID set_grabbed = nullptr;
     jmethodID get_dwheel = nullptr;
     jmethodID is_grabbed = nullptr;
+    jmethodID is_button_down = nullptr;
+    jclass keyboard_class = nullptr;
+    jmethodID is_key_down = nullptr;
     jclass keybind_class = nullptr;
     jmethodID unpress_all = nullptr;
     jmethodID set_key_state = nullptr;

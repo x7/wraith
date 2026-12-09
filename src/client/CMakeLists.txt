@@ -49,6 +49,9 @@ set(CLIENT_SOURCES
     modules/module.cpp
     modules/combat/left_clicker.cpp
     modules/combat/right_clicker.cpp
+    modules/movement/instant_stop.cpp
+    modules/movement/no_jump_delay.cpp
+    modules/movement/null_move.cpp
     modules/movement/sprint.cpp
     modules/visuals/gui.cpp
     modules/visuals/notifications.cpp

@@ -31,6 +31,11 @@ const Member k1_7_10_members[] = {
     {"field_71429_W", "U", "I"},
     {"field_71467_ac", "ad", "I"},
     {"field_71476_x", "t", "Lazu;"},
+    {"field_70159_w", "v", "D"},
+    {"field_70179_y", "x", "D"},
+    {"field_70122_E", "D", "Z"},
+    {"field_70737_aN", "ax", "I"},
+    {"field_70773_bE", "bq", "I"},
 };
 
 
@@ -60,6 +65,11 @@ const Member k1_8_9_members[] = {
     {"field_71429_W", "ag", "I"},
     {"field_71467_ac", "ap", "I"},
     {"field_71476_x", "s", "Lauh;"},
+    {"field_70159_w", "v", "D"},
+    {"field_70179_y", "x", "D"},
+    {"field_70122_E", "C", "Z"},
+    {"field_70737_aN", "au", "I"},
+    {"field_70773_bE", "bn", "I"},
 };
 
 

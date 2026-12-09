@@ -58,6 +58,12 @@ struct McNames {
     const char* hit_type_field = nullptr;
     const char* hit_type_sig = nullptr;
 
+    const char* motion_x_field = nullptr;
+    const char* motion_z_field = nullptr;
+    const char* on_ground_field = nullptr;
+    const char* hurt_time_field = nullptr;
+    const char* jump_ticks_field = nullptr;
+
     const char* living_forward_field = nullptr;
     const char* living_strafe_field = nullptr;
     const char* movement_input_field = nullptr;

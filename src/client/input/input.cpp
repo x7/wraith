@@ -620,6 +620,12 @@ void Input::init_jni(JNIEnv* env) {
     set_grabbed = mouse ? env->GetStaticMethodID(mouse_class, "setGrabbed", "(Z)V") : nullptr;
     get_dwheel = mouse ? env->GetStaticMethodID(mouse_class, "getDWheel", "()I") : nullptr;
     is_grabbed = mouse ? env->GetStaticMethodID(mouse_class, "isGrabbed", "()Z") : nullptr;
+    is_button_down = mouse ? env->GetStaticMethodID(mouse_class, "isButtonDown", "(I)Z") : nullptr;
+    jni_util::clear(env);
+
+    jclass keyboard = names.find_class(env, "org/lwjgl/input/Keyboard");
+    keyboard_class = keyboard ? static_cast<jclass>(env->NewGlobalRef(keyboard)) : nullptr;
+    is_key_down = keyboard ? env->GetStaticMethodID(keyboard_class, "isKeyDown", "(I)Z") : nullptr;
     jni_util::clear(env);
 
     jclass minecraft_class = names.find_class(env, names.minecraft_class);
@@ -670,7 +676,7 @@ void Input::init_jni(JNIEnv* env) {
         jni_util::drop(env, {text, bind});
     }
 
-    jni_util::drop(env, {settings_class, settings, keybind, movement, player, living, mouse});
+    jni_util::drop(env, {settings_class, settings, keybind, movement, player, living, keyboard, mouse});
 
     jclass parent =
         names.screen_class && names.draw_screen_name && names.pause_game_name ? names.find_class(env, names.screen_class) : nullptr;
@@ -769,6 +775,7 @@ void Input::reset() {
     globals.push_back(dummy_screen);
     globals.push_back(previous_screen);
     globals.push_back(mouse_class);
+    globals.push_back(keyboard_class);
     globals.push_back(keybind_class);
 
     for(jobject global : globals) {
@@ -816,6 +823,21 @@ void Input::set_keybind_down(JNIEnv* env, jobject binding, bool down) {
     if(keybind_pressed_fid) {
         env->SetBooleanField(binding, keybind_pressed_fid, down);
     }
+}
+
+bool Input::keybind_held(JNIEnv* env, jobject binding) {
+    int key_code = keybind_code_fid ? env->GetIntField(binding, keybind_code_fid) : 0;
+    jboolean held = JNI_FALSE;
+
+    if(key_code > 0 && is_key_down) {
+        held = env->CallStaticBooleanMethod(keyboard_class, is_key_down, key_code);
+    }
+
+    if(key_code < 0 && is_button_down) {
+        held = env->CallStaticBooleanMethod(mouse_class, is_button_down, key_code + 100);
+    }
+
+    return !jni_util::clear(env) && held;
 }
 
 bool Input::key_down(KeySym key) const {

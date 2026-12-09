@@ -58,6 +58,16 @@ const char* const kRightClickDelay[] = {
     "rightClickDelayTimer", "field_71467_ac", "f_98934656", "IlIllIIIIlIlllIIllllIIlll", "IlIIlIIlIIIIIllllIIIIIIII", "field_1755", nullptr};
 const char* const kObjectMouseOver[] = {
     "objectMouseOver", "field_71476_x", "f_81460813", "IlIllIlIIlIllIIIIlIIIlllI", "IlllIlllIlIlIlllIIIIlIIlI", "field_1765", nullptr};
+const char* const kMotionX[] = {
+    "motionX", "field_70159_w", "f_24826402", "IlIlIlIlIlllIIIlIIllIIIlI", "IllllIIIlIIlIllIlIIIIlIlI", "field_3940", nullptr};
+const char* const kMotionZ[] = {
+    "motionZ", "field_70179_y", "f_21201587", "IllIlIIIIllllIIllIIIlIIII", "IllIllIIlIllIIllIIlllIIII", "field_3942", nullptr};
+const char* const kOnGround[] = {
+    "onGround", "field_70122_E", "f_47825615", "IlIIIIlIIIllIlIlIllIlIIIl", "IlllIllIIIllIllIlllIIIIll", nullptr};
+const char* const kHurtTime[] = {
+    "hurtTime", "field_70737_aN", "f_51635995", "IllIllIllIIIIIlIIlIlIIllI", "IllIlIIlIIllllllIIlIllIII", nullptr};
+const char* const kJumpTicks[] = {
+    "jumpTicks", "field_70773_bE", "f_72766308", "IllIIlIIIIIlIIlIIIIllIIII", "IllIlIIIIllllIIIllIIIlIIl", nullptr};
 const char* const kMoveStrafing[] = {
     "moveStrafing", "field_70702_br", "f_33223369", "IllllIlIllllIIlIIIIIIllII", "IlIIIllllIllIIIlIlIIIIlIl", nullptr};
 
@@ -608,7 +618,16 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
         return false;
     });
 
-    env->DeleteLocalRef(player);
+    jclass entity_cls = find_class(env, entity_class);
+    jclass living_cls = living_class ? find_class(env, living_class) : nullptr;
+    std::vector<ju::FieldInfo> entity_fields = entity_cls ? ju::fields_of(jvmti, entity_cls) : std::vector<ju::FieldInfo>();
+    std::vector<ju::FieldInfo> living_fields = living_cls ? ju::fields_of(jvmti, living_cls) : std::vector<ju::FieldInfo>();
+    motion_x_field = store(pick_member(entity_fields, kMotionX, "D", false));
+    motion_z_field = store(pick_member(entity_fields, kMotionZ, "D", false));
+    on_ground_field = store(pick_member(entity_fields, kOnGround, "Z", false));
+    hurt_time_field = store(pick_member(living_fields, kHurtTime, "I", false));
+    jump_ticks_field = store(pick_member(living_fields, kJumpTicks, "I", false));
+    ju::drop(env, {living_cls, entity_cls, player});
 
     return true;
 }
