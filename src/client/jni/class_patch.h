@@ -7,6 +7,8 @@
 #include <vector>
 
 namespace wraith::class_patch {
+inline const std::string kOperationClass = "com/llamalad7/mixinextras/injector/wrapoperation/Operation";
+
 struct ClassInfo {
     uint16_t major = 0;
     uint16_t pool_count = 0;
@@ -75,6 +77,7 @@ std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info
 std::vector<Instruction> decode_method(const unsigned char* data, const ClassInfo& info, size_t code_pos);
 std::vector<Instruction> live_code(jvmtiEnv* jvmti, jclass cls, jmethodID method);
 FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code));
+FoundMethod find_loaded_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code));
 void put_instruction(std::vector<unsigned char>& bytes, size_t pos, unsigned char op, uint16_t index);
 std::vector<unsigned char> insert_prefix(const unsigned char* data, size_t length, const ClassInfo& info, size_t code_pos, ClassWriter& pool,
     const std::vector<uint8_t>& prefix, uint16_t prefix_stack);

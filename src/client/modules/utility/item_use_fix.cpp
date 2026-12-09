@@ -49,7 +49,7 @@ const char* kCheckNatives[CheckCount] = {"using", "hitting"};
 const char* kWrappedNatives[CheckCount] = {"using_wrapped", "hitting_wrapped"};
 const char* kCheckSig = "(Ljava/lang/Object;)Z";
 const char* kWrappedSig = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z";
-const std::string kOperationTail = ";Lcom/llamalad7/mixinextras/injector/wrapoperation/Operation;)Z";
+const std::string kOperationTail = ";L" + class_patch::kOperationClass + ";)Z";
 
 State state = State::Unknown;
 jvmtiEnv* patcher = nullptr;

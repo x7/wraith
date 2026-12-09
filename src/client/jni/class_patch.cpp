@@ -407,6 +407,38 @@ FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::strin
     return found;
 }
 
+bool platform_class(const std::string& name) {
+    for(const char* prefix : {"java/", "javax/", "jdk/", "sun/", "com/sun/", "["}) {
+        if(name.rfind(prefix, 0) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+FoundMethod find_loaded_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code)) {
+    jint count = 0;
+    jclass* classes = nullptr;
+    FoundMethod found;
+
+    if(jvmti->GetLoadedClasses(&count, &classes) != JVMTI_ERROR_NONE) {
+        return found;
+    }
+
+    for(jint i = 0; i < count; i++) {
+        if(!found.cls && !platform_class(jni_util::class_name(jvmti, classes[i]))) {
+            found = declared_method(env, jvmti, classes[i], sig, matches);
+        }
+
+        env->DeleteLocalRef(classes[i]);
+    }
+
+    jni_util::jfree(jvmti, classes);
+
+    return found;
+}
+
 void put_instruction(std::vector<unsigned char>& bytes, size_t pos, unsigned char op, uint16_t index) {
     bytes[pos] = op;
     bytes[pos + 1] = static_cast<unsigned char>(index >> 8);
