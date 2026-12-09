@@ -96,13 +96,19 @@ void ModuleManager::update(JNIEnv* env, bool in_game) {
 }
 
 std::vector<std::string> ModuleManager::categories() const {
-    std::vector<std::string> found;
+    std::vector<std::string> found = {"Combat", "Movement", "Visuals", "Utility"};
 
     for(const Module& module : modules) {
         if(std::find(found.begin(), found.end(), module.category) == found.end()) {
             found.push_back(module.category);
         }
     }
+
+    found.erase(std::remove_if(found.begin(), found.end(), [this](const std::string& category) {
+        return std::none_of(modules.begin(), modules.end(), [&](const Module& module) {
+            return module.category == category;
+        });
+    }), found.end());
 
     return found;
 }
