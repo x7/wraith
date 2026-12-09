@@ -81,6 +81,10 @@ public:
         return binding_module || !binding_profile.empty();
     }
 
+    ImFont* main_font() const {
+        return font_main;
+    }
+
     ImFont* bold_font() const {
         return font_bold;
     }

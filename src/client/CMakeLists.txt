@@ -54,6 +54,8 @@ set(CLIENT_SOURCES
     modules/movement/null_move.cpp
     modules/movement/sprint.cpp
     modules/visuals/gui.cpp
+    modules/visuals/module_list.cpp
+    modules/visuals/no_hurt_cam.cpp
     modules/visuals/notifications.cpp
     input/input.cpp
 )
