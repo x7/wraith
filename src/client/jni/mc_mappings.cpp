@@ -383,21 +383,6 @@ template<typename Attempt> void try_fields(const std::vector<ju::FieldInfo>& fie
     }
 }
 
-template<typename Visit> void walk_hierarchy(JNIEnv* env, jclass start, Visit visit) {
-    jclass current = static_cast<jclass>(env->NewLocalRef(start));
-
-    while(current) {
-        jclass parent = env->GetSuperclass(current);
-        bool done = !parent || visit(current);
-        env->DeleteLocalRef(current);
-        current = done ? nullptr : parent;
-
-        if(done) {
-            ju::drop(env, {parent});
-        }
-    }
-}
-
 std::vector<std::string> names_with_sig(jvmtiEnv* jvmti, jclass cls, const char* sig) {
     std::vector<std::string> found;
 
@@ -450,7 +435,7 @@ bool is_minecraft_candidate(jvmtiEnv* jvmti, jclass cls, const std::string& sig)
     return false;
 }
 
-ScreenMethods scan_screen_methods(jvmtiEnv* jvmti, jvmtiEnv* bytecode_jvmti, jclass cls) {
+ScreenMethods scan_screen_methods(jvmtiEnv* jvmti, jclass cls) {
     ScreenMethods scan;
 
     for(const ju::MethodInfo& method : ju::methods_of(jvmti, cls)) {
@@ -483,15 +468,14 @@ ScreenMethods scan_screen_methods(jvmtiEnv* jvmti, jvmtiEnv* bytecode_jvmti, jcl
         bool pause_named = pause_candidate && name_matches(method.name, kPauseGame);
         jint length = 0;
         unsigned char* bytes = nullptr;
-        bool has_bytes = pause_candidate && !pause_named && bytecode_jvmti &&
-                         bytecode_jvmti->GetBytecodes(method.id, &length, &bytes) == JVMTI_ERROR_NONE && bytes;
+        bool has_bytes = pause_candidate && !pause_named && jvmti->GetBytecodes(method.id, &length, &bytes) == JVMTI_ERROR_NONE && bytes;
         bool returns_true = has_bytes && length == 2 && bytes[0] == 0x04 && bytes[1] == 0xAC;
         int score = pause_candidate ? 1 : 0;
         score = returns_true ? 2 : score;
         score = pause_named ? 3 : score;
 
         if(has_bytes) {
-            ju::jfree(bytecode_jvmti, bytes);
+            ju::jfree(jvmti, bytes);
         }
 
         if(score > scan.pause_score) {
@@ -599,7 +583,6 @@ jclass McNames::find_class(JNIEnv* env, const char* name) {
 void McNames::detect(JNIEnv* env) {
     std::lock_guard<std::mutex> lock(detect_mutex);
     static int attempts = 0;
-    static jvmtiEnv* bytecode_jvmti = nullptr;
 
     if(ready && player_field && living_class && movement_input_field) {
         return;
@@ -683,20 +666,11 @@ void McNames::detect(JNIEnv* env) {
     }
 
     std::vector<ju::FieldInfo> fields = ju::fields_of(jvmti, minecraft, false);
-    JavaVM* vm = nullptr;
-    env->GetJavaVM(&vm);
-    jvmtiCapabilities capabilities{};
-    capabilities.can_get_bytecodes = 1;
-
-    if(!bytecode_jvmti && vm && vm->GetEnv(reinterpret_cast<void**>(&bytecode_jvmti), JVMTI_VERSION_1_0) == JNI_OK) {
-        bytecode_jvmti->AddCapabilities(&capabilities);
-    }
-
     try_fields(fields, kCurrentScreen, [&](const ju::FieldInfo& field) {
         bool usable = field.sig[0] == 'L' && field.sig != minecraft_type && !(field.mods & ju::kStatic);
         std::string type = ju::strip_sig(field.sig.c_str());
         jclass screen = usable ? find_class(env, type.c_str()) : nullptr;
-        ScreenMethods scan = screen ? scan_screen_methods(jvmti, bytecode_jvmti, screen) : ScreenMethods();
+        ScreenMethods scan = screen ? scan_screen_methods(jvmti, screen) : ScreenMethods();
 
         if(scan.draw.empty()) {
             ju::drop(env, {screen});
@@ -817,7 +791,7 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
         return false;
     }
 
-    walk_hierarchy(env, player, [&](jclass cls) {
+    ju::walk_hierarchy(env, player, [&](jclass cls) {
         if(depth >= 3 && names_with_sig(jvmti, cls, "D").size() >= 6) {
             entity = ju::class_name(jvmti, cls);
         }
@@ -838,7 +812,7 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
     player_sig = store(field.sig);
     player_class = store(type);
 
-    walk_hierarchy(env, player, [&](jclass cls) {
+    ju::walk_hierarchy(env, player, [&](jclass cls) {
         std::vector<std::string> floats = names_with_sig(jvmti, cls, "F");
         std::string forward = first_named(floats, kMoveForward);
         std::string strafe = first_named(floats, kMoveStrafing);
@@ -854,7 +828,7 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
         return true;
     });
 
-    walk_hierarchy(env, player, [&](jclass cls) {
+    ju::walk_hierarchy(env, player, [&](jclass cls) {
         jclass parent = living_class ? nullptr : env->GetSuperclass(cls);
         bool extends_entity = parent && ju::class_name(jvmti, parent) == entity;
         std::vector<std::string> floats = extends_entity ? names_with_sig(jvmti, cls, "F") : std::vector<std::string>();
@@ -871,7 +845,7 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
         return true;
     });
 
-    walk_hierarchy(env, player, [&](jclass cls) {
+    ju::walk_hierarchy(env, player, [&](jclass cls) {
         for(const ju::FieldInfo& member : ju::fields_of(jvmti, cls, false)) {
             std::vector<std::string> floats = float_fields_of_type(env, jvmti, member.sig);
 

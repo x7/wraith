@@ -357,26 +357,27 @@ std::vector<Instruction> live_code(jvmtiEnv* jvmti, jclass cls, jmethodID method
     return list;
 }
 
-FoundMethod method_in(JNIEnv* env, jvmtiEnv* jvmti, jclass start, const std::string& sig, bool (*matches)(const std::vector<Instruction>&)) {
-    jclass cls = static_cast<jclass>(env->NewLocalRef(start));
+FoundMethod declared_method(JNIEnv* env, jvmtiEnv* jvmti, jclass cls, const std::string& sig, bool (*matches)(const std::vector<Instruction>&)) {
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
+        std::vector<Instruction> code = method.sig == sig && !(method.mods & jni_util::kNoBody) ? live_code(jvmti, cls, method.id) : std::vector<Instruction>();
 
-    while(cls && jni_util::class_name(jvmti, cls).rfind("java/", 0) != 0) {
-        for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
-            std::vector<Instruction> code = method.sig == sig && !(method.mods & jni_util::kNoBody) ? live_code(jvmti, cls, method.id) : std::vector<Instruction>();
-
-            if(!code.empty() && matches(code)) {
-                return {cls, method.name, method.sig, code};
-            }
+        if(!code.empty() && matches(code)) {
+            return {static_cast<jclass>(env->NewLocalRef(cls)), method.name, method.sig, code};
         }
-
-        jclass parent = env->GetSuperclass(cls);
-        env->DeleteLocalRef(cls);
-        cls = parent;
     }
 
-    jni_util::drop(env, {cls});
-
     return {};
+}
+
+FoundMethod method_in(JNIEnv* env, jvmtiEnv* jvmti, jclass start, const std::string& sig, bool (*matches)(const std::vector<Instruction>&)) {
+    FoundMethod found;
+    jni_util::walk_hierarchy(env, start, [&](jclass cls) {
+        found = declared_method(env, jvmti, cls, sig, matches);
+
+        return found.cls != nullptr;
+    });
+
+    return found;
 }
 
 FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code)) {

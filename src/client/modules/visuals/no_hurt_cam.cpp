@@ -91,10 +91,10 @@ void find_renderer(JNIEnv* env) {
         jobject value = game_object ? env->GetObjectField(minecraft, field.id) : nullptr;
         jclass cls = value ? env->GetObjectClass(value) : nullptr;
 
-        while(cls && !find_shake_method(env, cls)) {
-            jclass parent = env->GetSuperclass(cls);
-            env->DeleteLocalRef(cls);
-            cls = parent;
+        if(cls) {
+            jni_util::walk_hierarchy(env, cls, [&](jclass current) {
+                return find_shake_method(env, current);
+            });
         }
 
         jni_util::clear(env);

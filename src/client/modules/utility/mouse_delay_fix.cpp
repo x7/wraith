@@ -128,12 +128,15 @@ bool visible_from(JNIEnv* env, jclass owner, jclass target, const std::string& n
 void find_living(JNIEnv* env, jobject player) {
     const char* living_name = McNames::instance().living_class;
     jclass player_class = env->GetObjectClass(player);
-    jclass cls = static_cast<jclass>(env->NewLocalRef(player_class));
+    jclass cls = living_name ? nullptr : static_cast<jclass>(env->NewLocalRef(player_class));
 
-    while(cls && living_name && jni_util::class_name(patcher, cls) != living_name) {
-        jclass parent = env->GetSuperclass(cls);
-        env->DeleteLocalRef(cls);
-        cls = parent;
+    if(living_name) {
+        jni_util::walk_hierarchy(env, player_class, [&](jclass current) {
+            bool found = jni_util::class_name(patcher, current) == living_name;
+            cls = found ? static_cast<jclass>(env->NewLocalRef(current)) : nullptr;
+
+            return found;
+        });
     }
 
     jclass entity = cls ? env->GetSuperclass(cls) : nullptr;

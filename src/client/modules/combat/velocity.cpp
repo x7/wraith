@@ -3,6 +3,7 @@
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
+#include "../../jni/player.h"
 
 #include <algorithm>
 #include <string>
@@ -29,6 +30,7 @@ Module create() {
     module.settings.push_back(percent(make_slider("Horizontal", 90.0f, 0.0f, 100.0f), 0));
     module.settings.push_back(percent(make_slider("Vertical", 100.0f, 0.0f, 100.0f), 0));
     module.settings.push_back(percent(make_slider("Chance", 100.0f, 0.0f, 100.0f), -1));
+    module.settings.push_back(make_toggle("Only While Sprinting", false));
     module.update = update;
 
     return module;
@@ -264,8 +266,9 @@ void update(JNIEnv* env, Module& module, bool) {
     bool reverse = static_cast<VelocityMode>(module.setting("Mode")->mode_index) == VelocityMode::Reverse;
     double horizontal = reverse ? -1.0 : module.setting("Horizontal")->float_val / 100.0;
     double vertical = reverse ? 1.0 : module.setting("Vertical")->float_val / 100.0;
+    bool sprint_ok = !module.setting("Only While Sprinting")->bool_val || (player && player::sprinting(env, player));
     env->SetStaticObjectField(helper, player_fid, on ? player : nullptr);
-    env->SetStaticDoubleField(helper, chance_fid, on ? module.setting("Chance")->float_val / 100.0 : 0.0);
+    env->SetStaticDoubleField(helper, chance_fid, on && sprint_ok ? module.setting("Chance")->float_val / 100.0 : 0.0);
     env->SetStaticDoubleField(helper, horizontal_fid, horizontal);
     env->SetStaticDoubleField(helper, vertical_fid, vertical);
     jni_util::drop(env, {player});

@@ -38,8 +38,24 @@ jfieldID field_id(JNIEnv* env, jclass cls, const char* name, const char* sig);
 jmethodID method_id(JNIEnv* env, jclass cls, const char* name, const char* sig);
 
 std::string strip_sig(const char* sig);
+bool one_object_param(const std::string& sig);
 std::string class_name(jvmtiEnv* jvmti, jclass cls);
 jclass base_class(JNIEnv* env, jobject object);
 jobject class_loader(JNIEnv* env, jclass cls);
 jclass load_class(JNIEnv* env, jclass owner, const std::string& name);
+
+template<typename Visit> void walk_hierarchy(JNIEnv* env, jclass start, Visit visit) {
+    jclass current = static_cast<jclass>(env->NewLocalRef(start));
+
+    while(current) {
+        jclass parent = env->GetSuperclass(current);
+        bool done = !parent || visit(current);
+        env->DeleteLocalRef(current);
+        current = done ? nullptr : parent;
+
+        if(done) {
+            drop(env, {parent});
+        }
+    }
+}
 }

@@ -24,7 +24,14 @@ jvmtiEnv* jvmti(JNIEnv* env) {
 
     if(!vm || vm->GetEnv(reinterpret_cast<void**>(&cached_jvmti), JVMTI_VERSION_1_2) != JNI_OK) {
         cached_jvmti = nullptr;
+
+        return nullptr;
     }
+
+    jvmtiCapabilities capabilities{};
+    capabilities.can_get_bytecodes = 1;
+    capabilities.can_get_constant_pool = 1;
+    cached_jvmti->AddCapabilities(&capabilities);
 
     return cached_jvmti;
 }
@@ -169,6 +176,10 @@ jobject class_loader(JNIEnv* env, jclass cls) {
     env->DeleteLocalRef(class_class);
 
     return clear(env) ? nullptr : loader;
+}
+
+bool one_object_param(const std::string& sig) {
+    return sig.rfind("(L", 0) == 0 && sig.find(';') + 1 == sig.find(')');
 }
 
 jclass load_class(JNIEnv* env, jclass owner, const std::string& name) {

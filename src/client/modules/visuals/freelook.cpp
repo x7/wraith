@@ -53,10 +53,16 @@ const Names kThirdPerson = {
 };
 
 const char* kViewNatives[RotationCount] = {"pitch", "yaw", "prev_pitch", "prev_yaw"};
-const char* kWrapNatives[RotationCount] = {"wrapped_pitch", "wrapped_yaw", "wrapped_prev_pitch", "wrapped_prev_yaw"};
 const char* kViewSig = "(Ljava/lang/Object;)F";
-const char* kWrapSig = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)F";
-const std::string kOperationTail = ";Lcom/llamalad7/mixinextras/injector/wrapoperation/Operation;)F";
+const char* kLookingSig = "(Ljava/lang/Object;)Z";
+const char* kCameraSig = "(I)F";
+
+struct Handler {
+    std::string name;
+    std::string desc;
+    bool is_static = false;
+    int rotation = -1;
+};
 
 State state = State::Unknown;
 jvmtiEnv* patcher = nullptr;
@@ -70,7 +76,7 @@ std::string orient_name;
 std::vector<std::string> player_chain;
 std::string rotation_names[RotationCount];
 jfieldID rotation_fids[RotationCount] = {};
-jmethodID wrap_mids[RotationCount] = {};
+std::vector<Handler> handlers;
 jfieldID view_fid = nullptr;
 bool looking = false;
 float camera_yaw = 0.0f;
@@ -104,12 +110,12 @@ jfloat view(JNIEnv* env, jobject target, Rotation rotation) {
     return env->GetFloatField(target, rotation_fids[rotation]);
 }
 
-jfloat wrapped_view(JNIEnv* env, jobject owner, jobject target, jobject operation, Rotation rotation) {
-    if(freelooking(env, target)) {
-        return camera(rotation);
-    }
+jboolean JNICALL native_looking(JNIEnv* env, jclass, jobject target) {
+    return freelooking(env, target) ? JNI_TRUE : JNI_FALSE;
+}
 
-    return env->CallFloatMethod(owner, wrap_mids[rotation], target, operation);
+jfloat JNICALL native_camera(JNIEnv*, jclass, jint rotation) {
+    return camera(static_cast<Rotation>(rotation));
 }
 
 jfloat JNICALL native_pitch(JNIEnv* env, jclass, jobject target) {
@@ -128,46 +134,45 @@ jfloat JNICALL native_prev_yaw(JNIEnv* env, jclass, jobject target) {
     return view(env, target, PrevYaw);
 }
 
-jfloat JNICALL native_wrapped_pitch(JNIEnv* env, jclass, jobject owner, jobject target, jobject operation) {
-    return wrapped_view(env, owner, target, operation, Pitch);
-}
-
-jfloat JNICALL native_wrapped_yaw(JNIEnv* env, jclass, jobject owner, jobject target, jobject operation) {
-    return wrapped_view(env, owner, target, operation, Yaw);
-}
-
-jfloat JNICALL native_wrapped_prev_pitch(JNIEnv* env, jclass, jobject owner, jobject target, jobject operation) {
-    return wrapped_view(env, owner, target, operation, PrevPitch);
-}
-
-jfloat JNICALL native_wrapped_prev_yaw(JNIEnv* env, jclass, jobject owner, jobject target, jobject operation) {
-    return wrapped_view(env, owner, target, operation, PrevYaw);
-}
-
 bool player_type(const std::string& name) {
     return std::find(player_chain.begin(), player_chain.end(), name) != player_chain.end();
 }
 
-bool wrapped_read(const class_patch::Instruction& ins) {
-    bool shaped = ins.op == 0xB6 && ins.desc.rfind("(L", 0) == 0 && ins.desc.size() > kOperationTail.size() + 2 &&
-                  ins.desc.compare(ins.desc.size() - kOperationTail.size(), std::string::npos, kOperationTail) == 0;
+int rotation_of(const class_patch::Instruction& ins) {
+    bool read = ins.op == 0xB4 && ins.desc == "F" && player_type(ins.owner);
 
-    return shaped && player_type(ins.desc.substr(2, ins.desc.size() - kOperationTail.size() - 2));
-}
-
-bool reads_rotation(const class_patch::Instruction& ins, int rotation) {
-    const std::string& name = rotation_names[rotation];
-
-    if(wrapped_read(ins)) {
-        return ins.name.size() > name.size() && ins.name.compare(ins.name.size() - name.size() - 1, std::string::npos, "$" + name) == 0;
+    for(int i = 0; i < RotationCount && read; i++) {
+        if(ins.name == rotation_names[i]) {
+            return i;
+        }
     }
 
-    return ins.op == 0xB4 && ins.desc == "F" && player_type(ins.owner) && ins.name == name;
+    return -1;
 }
 
-int rotation_of(const class_patch::Instruction& ins) {
+bool handler_call(const class_patch::Instruction& ins) {
+    bool invoke = (ins.op == 0xB6 || ins.op == 0xB7 || ins.op == 0xB8) && ins.desc.rfind("(L", 0) == 0 && ins.desc.back() == 'F';
+
+    return invoke && player_type(ins.desc.substr(2, ins.desc.find(';') - 2));
+}
+
+int first_rotation(const std::vector<class_patch::Instruction>& code) {
+    for(const class_patch::Instruction& ins : code) {
+        int rotation = rotation_of(ins);
+
+        if(rotation >= 0) {
+            return rotation;
+        }
+    }
+
+    return -1;
+}
+
+int named_rotation(const std::string& name) {
     for(int i = 0; i < RotationCount; i++) {
-        if(reads_rotation(ins, i)) {
+        std::string suffix = "$" + rotation_names[i];
+
+        if(name.size() > suffix.size() && name.compare(name.size() - suffix.size(), std::string::npos, suffix) == 0) {
             return i;
         }
     }
@@ -210,13 +215,12 @@ bool learn_rotations(const std::vector<class_patch::Instruction>& code, const st
 
 void learn_player_chain(JNIEnv* env, jobject player) {
     jclass cls = env->GetObjectClass(player);
+    jni_util::walk_hierarchy(env, cls, [&](jclass current) {
+        player_chain.push_back(jni_util::class_name(patcher, current));
 
-    while(cls) {
-        player_chain.push_back(jni_util::class_name(patcher, cls));
-        jclass parent = env->GetSuperclass(cls);
-        env->DeleteLocalRef(cls);
-        cls = parent;
-    }
+        return false;
+    });
+    env->DeleteLocalRef(cls);
 }
 
 bool find_set_angles(JNIEnv* env, jobject player) {
@@ -251,10 +255,31 @@ bool orients_camera(const std::vector<class_patch::Instruction>& code) {
     int reads = 0;
 
     for(const class_patch::Instruction& ins : code) {
-        reads += rotation_of(ins) >= 0 ? 1 : 0;
+        reads += rotation_of(ins) >= 0 || handler_call(ins) ? 1 : 0;
     }
 
     return reads >= 12;
+}
+
+void learn_handler(jclass cls, const class_patch::Instruction& call) {
+    for(const Handler& known : handlers) {
+        if(known.name == call.name && known.desc == call.desc) {
+            return;
+        }
+    }
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, cls)) {
+        if(method.name != call.name || method.sig != call.desc) {
+            continue;
+        }
+
+        int rotation = named_rotation(method.name);
+        rotation = rotation >= 0 ? rotation : first_rotation(class_patch::live_code(patcher, cls, method.id));
+
+        if(rotation >= 0) {
+            handlers.push_back({method.name, method.sig, (method.mods & jni_util::kStatic) != 0, rotation});
+        }
+    }
 }
 
 bool find_orient_camera(JNIEnv* env) {
@@ -264,25 +289,19 @@ bool find_orient_camera(JNIEnv* env) {
         return false;
     }
 
-    bool wraps_known = true;
+    std::string owner = jni_util::class_name(patcher, found.cls);
 
     for(const class_patch::Instruction& ins : found.code) {
-        int rotation = wrapped_read(ins) ? rotation_of(ins) : -1;
-
-        if(rotation >= 0) {
-            wrap_mids[rotation] = env->GetMethodID(found.cls, ins.name.c_str(), ins.desc.c_str());
-            wraps_known = !jni_util::clear(env) && wrap_mids[rotation] && wraps_known;
+        if(handler_call(ins) && ins.owner == owner) {
+            learn_handler(found.cls, ins);
         }
     }
 
-    if(wraps_known) {
-        renderer = static_cast<jclass>(env->NewGlobalRef(found.cls));
-        orient_name = found.name;
-    }
-
+    renderer = static_cast<jclass>(env->NewGlobalRef(found.cls));
+    orient_name = found.name;
     env->DeleteLocalRef(found.cls);
 
-    return renderer != nullptr;
+    return true;
 }
 
 bool define_helper(JNIEnv* env) {
@@ -295,10 +314,12 @@ bool define_helper(JNIEnv* env) {
         uint16_t super_class = writer.class_ref("java/lang/Object");
         writer.add_native("turn", "(Ljava/lang/Object;FF)Z");
 
-        for(int i = 0; i < RotationCount; i++) {
-            writer.add_native(kViewNatives[i], kViewSig);
-            writer.add_native(kWrapNatives[i], kWrapSig);
+        for(const char* name : kViewNatives) {
+            writer.add_native(name, kViewSig);
         }
+
+        writer.add_native("looking", kLookingSig);
+        writer.add_native("camera", kCameraSig);
 
         std::vector<uint8_t> bytes = writer.finish(this_class, super_class);
         jobject loader = jni_util::class_loader(env, entity);
@@ -317,10 +338,8 @@ bool define_helper(JNIEnv* env) {
         {const_cast<char*>("yaw"), const_cast<char*>(kViewSig), reinterpret_cast<void*>(native_yaw)},
         {const_cast<char*>("prev_pitch"), const_cast<char*>(kViewSig), reinterpret_cast<void*>(native_prev_pitch)},
         {const_cast<char*>("prev_yaw"), const_cast<char*>(kViewSig), reinterpret_cast<void*>(native_prev_yaw)},
-        {const_cast<char*>("wrapped_pitch"), const_cast<char*>(kWrapSig), reinterpret_cast<void*>(native_wrapped_pitch)},
-        {const_cast<char*>("wrapped_yaw"), const_cast<char*>(kWrapSig), reinterpret_cast<void*>(native_wrapped_yaw)},
-        {const_cast<char*>("wrapped_prev_pitch"), const_cast<char*>(kWrapSig), reinterpret_cast<void*>(native_wrapped_prev_pitch)},
-        {const_cast<char*>("wrapped_prev_yaw"), const_cast<char*>(kWrapSig), reinterpret_cast<void*>(native_wrapped_prev_yaw)},
+        {const_cast<char*>("looking"), const_cast<char*>(kLookingSig), reinterpret_cast<void*>(native_looking)},
+        {const_cast<char*>("camera"), const_cast<char*>(kCameraSig), reinterpret_cast<void*>(native_camera)},
     };
     bool registered = env->RegisterNatives(cls, natives, static_cast<jint>(std::size(natives))) == JNI_OK && !jni_util::clear(env);
 
@@ -367,11 +386,9 @@ std::vector<unsigned char> patch_orient_camera(const unsigned char* data, size_t
     class_patch::ClassWriter pool(info.pool_count);
     uint16_t helper_ref = pool.class_ref(helper_name);
     uint16_t refs[RotationCount];
-    uint16_t wrap_refs[RotationCount];
 
     for(int i = 0; i < RotationCount; i++) {
         refs[i] = pool.method_ref(helper_ref, kViewNatives[i], kViewSig);
-        wrap_refs[i] = pool.method_ref(helper_ref, kWrapNatives[i], kWrapSig);
     }
 
     std::vector<unsigned char> result = pool.extend(data, length, info);
@@ -381,8 +398,43 @@ std::vector<unsigned char> patch_orient_camera(const unsigned char* data, size_t
         int rotation = rotation_of(ins);
 
         if(rotation >= 0) {
-            class_patch::put_instruction(result, code_start + ins.pc, 0xB8, wrapped_read(ins) ? wrap_refs[rotation] : refs[rotation]);
+            class_patch::put_instruction(result, code_start + ins.pc, 0xB8, refs[rotation]);
         }
+    }
+
+    return result;
+}
+
+std::vector<unsigned char> prefix_handler(const std::vector<unsigned char>& data, const Handler& handler) {
+    class_patch::ClassInfo info;
+    size_t code_pos = class_patch::find_code(data.data(), handler.name, handler.desc, info);
+
+    if(!code_pos) {
+        return data;
+    }
+
+    class_patch::ClassWriter pool(info.pool_count);
+    uint16_t helper_ref = pool.class_ref(helper_name);
+    uint16_t looking_ref = pool.method_ref(helper_ref, "looking", kLookingSig);
+    uint16_t camera_ref = pool.method_ref(helper_ref, "camera", kCameraSig);
+    std::vector<uint8_t> prefix = {
+        static_cast<uint8_t>(handler.is_static ? 0x2A : 0x2B),
+        0xB8, static_cast<uint8_t>(looking_ref >> 8), static_cast<uint8_t>(looking_ref),
+        0x99, 0x00, 0x08,
+        static_cast<uint8_t>(0x03 + handler.rotation),
+        0xB8, static_cast<uint8_t>(camera_ref >> 8), static_cast<uint8_t>(camera_ref),
+        0xAE,
+    };
+    std::vector<unsigned char> result = class_patch::insert_prefix(data.data(), data.size(), info, code_pos, pool, prefix, 1);
+
+    return result.empty() ? data : result;
+}
+
+std::vector<unsigned char> patch_renderer(const unsigned char* data, size_t length) {
+    std::vector<unsigned char> result = patch_orient_camera(data, length);
+
+    for(const Handler& handler : result.empty() ? std::vector<Handler>() : handlers) {
+        result = prefix_handler(result, handler);
     }
 
     return result;
@@ -399,7 +451,7 @@ void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobje
     }
 
     if(env->IsSameObject(redefined, renderer)) {
-        class_patch::hand_back(jvmti, patch_orient_camera(data, static_cast<size_t>(length)), new_length, new_data);
+        class_patch::hand_back(jvmti, patch_renderer(data, static_cast<size_t>(length)), new_length, new_data);
     }
 }
 
@@ -460,7 +512,7 @@ bool ready(JNIEnv* env, jobject player) {
 
     bool ok = class_patch::retransform(env, patcher, entity) && class_patch::retransform(env, patcher, renderer);
     state = ok ? State::Ready : State::Unavailable;
-    wraith_log << "[Wraith] Freelook: patched " << set_angles << " and " << orient_name << " ok=" << ok << std::endl;
+    wraith_log << "[Wraith] Freelook: patched " << set_angles << " and " << orient_name << " handlers=" << handlers.size() << " ok=" << ok << std::endl;
 
     return ok;
 }
