@@ -13,16 +13,24 @@ target_include_directories(imgui PUBLIC
 
 set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+if(APPLE AND NOT DEFINED ENV{JAVA_HOME})
+    execute_process(COMMAND /usr/libexec/java_home
+        OUTPUT_VARIABLE JAVA_HOME OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+endif()
 find_package(JNI QUIET)
 if(NOT JNI_FOUND)
     find_path(JNI_MANUAL_INCLUDE jni.h
         PATHS
             /usr/local/include
             "$ENV{JAVA_HOME}/include"
+            "${JAVA_HOME}/include"
     )
     if(JNI_MANUAL_INCLUDE)
         set(JNI_INCLUDE_DIRS "${JNI_MANUAL_INCLUDE}")
-        if(EXISTS "${JNI_MANUAL_INCLUDE}/linux")
+        if(APPLE AND EXISTS "${JNI_MANUAL_INCLUDE}/darwin")
+            list(APPEND JNI_INCLUDE_DIRS "${JNI_MANUAL_INCLUDE}/darwin")
+        elseif(EXISTS "${JNI_MANUAL_INCLUDE}/linux")
             list(APPEND JNI_INCLUDE_DIRS "${JNI_MANUAL_INCLUDE}/linux")
         endif()
     endif()
@@ -47,7 +55,13 @@ set(CLIENT_SOURCES
     input/input.cpp
 )
 
-find_package(X11 REQUIRED)
+if(APPLE)
+    list(REMOVE_ITEM CLIENT_SOURCES hooks/hook.cpp hooks/focus.cpp)
+    list(APPEND CLIENT_SOURCES platform/macos.mm)
+    set_source_files_properties(hooks/gl_hook.cpp PROPERTIES LANGUAGE OBJCXX)
+else()
+    find_package(X11 REQUIRED)
+endif()
 
 add_library(wraith-client SHARED ${CLIENT_SOURCES})
 
@@ -61,7 +75,16 @@ target_compile_options(wraith-client PRIVATE -fno-omit-frame-pointer)
 
 target_link_libraries(wraith-client PRIVATE
     imgui
-    dl
-    pthread
+    ${CMAKE_DL_LIBS}
+    Threads::Threads
     ${X11_LIBRARIES}
 )
+
+if(APPLE)
+    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl2.cpp)
+    target_link_libraries(wraith-client PRIVATE "-framework Cocoa" "-framework OpenGL")
+    target_compile_definitions(imgui PRIVATE GL_SILENCE_DEPRECATION)
+endif()
+if(NOT JNI_INCLUDE_DIRS)
+    message(FATAL_ERROR "JNI headers not found. Set JAVA_HOME to a JDK.")
+endif()

@@ -1,5 +1,7 @@
 #include "gl_hook.h"
+#ifndef __APPLE__
 #include "focus.h"
+#endif
 #include "gl_util.h"
 #include "hook.h"
 #include "../core/log.h"
@@ -12,12 +14,22 @@
 #include <cstdio>
 #include <ctime>
 
+#ifdef __APPLE__
+#include <OpenGL/OpenGL.h>
+#import <Cocoa/Cocoa.h>
+#include <objc/runtime.h>
+#else
 #include <X11/Xlib.h>
+#endif
 
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
+#ifdef __APPLE__
+#include <imgui_impl_opengl2.h>
+#endif
 
 extern "C" void wraith_reset();
+extern "C" void wraith_rendered();
 
 namespace wraith::gl_hook {
 namespace {
@@ -41,7 +53,39 @@ constexpr GLenum kUnpackParams[] = {0x0CF2, 0x0CF3, 0x0CF4, 0x0CF5};
 constexpr GLint kDefaultUnpack[] = {0, 0, 0, 4};
 constexpr GLenum kSavedCaps[] = {kDepthTest, kBlend, kCullFace, kScissorTest};
 
+#ifdef __APPLE__
+using SwapBuffers = void (*)(id, SEL);
+class SwapHook {
+    Method swap_method = nullptr;
+    IMP original_method = nullptr;
+    IMP hooked_method = nullptr;
+
+public:
+    bool install(void*, void* detour) {
+        swap_method = class_getInstanceMethod([NSOpenGLContext class], @selector(flushBuffer));
+        if(!swap_method) {
+            return false;
+        }
+        hooked_method = reinterpret_cast<IMP>(detour);
+        original_method = method_setImplementation(swap_method, hooked_method);
+        return original_method != nullptr;
+    }
+    void remove() {
+        if(swap_method && original_method && method_getImplementation(swap_method) == hooked_method) {
+            method_setImplementation(swap_method, original_method);
+        }
+    }
+    void* target() {
+        return reinterpret_cast<void*>(original_method);
+    }
+    template<class T> T original() {
+        return reinterpret_cast<T>(original_method);
+    }
+};
+#else
 using SwapBuffers = void (*)(Display*, GLXDrawable);
+using SwapHook = InlineHook;
+#endif
 
 struct GlFunctions {
     void (*get_integer)(GLenum, GLint*) = nullptr;
@@ -64,14 +108,13 @@ struct SavedGlState {
     GLint unpack[4] = {0, 0, 0, 4};
 };
 
-InlineHook swap_hook;
+SwapHook swap_hook;
 GlFunctions gl;
 bool imgui_ready = false;
 int gl_major = 0;
 timespec last_frame = {};
 
-template <typename T>
-void load(T& function, const char* name) {
+template<typename T> void load(T& function, const char* name) {
     function = reinterpret_cast<T>(gl_util::resolve(name));
 }
 
@@ -109,15 +152,12 @@ ImVec2 viewport_size() {
 }
 
 void read_gl_version(int& major, int& minor) {
-    if(gl.get_integer) {
-        gl.get_integer(kMajorVersion, &major);
-        gl.get_integer(kMinorVersion, &minor);
-    }
-
-    const char* version = major == 0 && gl.get_string ? reinterpret_cast<const char*>(gl.get_string(kVersionString)) : nullptr;
-
+    const char* version = gl.get_string ? reinterpret_cast<const char*>(gl.get_string(kVersionString)) : nullptr;
     if(version) {
         std::sscanf(version, "%d.%d", &major, &minor);
+    } else if(gl.get_integer) {
+        gl.get_integer(kMajorVersion, &major);
+        gl.get_integer(kMinorVersion, &minor);
     }
 }
 
@@ -134,10 +174,22 @@ void init_imgui() {
     int minor = 0;
     read_gl_version(gl_major, minor);
     bool modern_glsl = gl_major > 3 || (gl_major == 3 && minor >= 2);
+#ifdef __APPLE__
+    const char* glsl_version = modern_glsl ? "#version 150" : "#version 120";
+#else
     const char* glsl_version = modern_glsl ? "#version 150" : "#version 130";
+#endif
 
     set_unpack(kDefaultUnpack);
+#ifdef __APPLE__
+    if(gl_major < 3) {
+        ImGui_ImplOpenGL2_Init();
+    } else {
+        ImGui_ImplOpenGL3_Init(glsl_version);
+    }
+#else
     ImGui_ImplOpenGL3_Init(glsl_version);
+#endif
     Gui::instance().apply_theme();
     imgui_ready = true;
 
@@ -152,7 +204,8 @@ void update_frame_timing() {
     clock_gettime(CLOCK_MONOTONIC, &now);
 
     if(last_frame.tv_sec != 0) {
-        float delta_time = static_cast<float>(now.tv_sec - last_frame.tv_sec) + static_cast<float>(now.tv_nsec - last_frame.tv_nsec) * 1e-9f;
+        float delta_time =
+            static_cast<float>(now.tv_sec - last_frame.tv_sec) + static_cast<float>(now.tv_nsec - last_frame.tv_nsec) * 1e-9f;
         io.DeltaTime = delta_time > 0.0f && delta_time < 0.1f ? delta_time : 1.0f / 60.0f;
     }
 
@@ -211,15 +264,32 @@ void restore_gl_state(const SavedGlState& state) {
 void render_imgui() {
     SavedGlState state = save_gl_state();
 
+#ifdef __APPLE__
+    if(gl_major < 3) {
+        ImGui_ImplOpenGL2_NewFrame();
+    } else {
+        ImGui_ImplOpenGL3_NewFrame();
+    }
+#else
     ImGui_ImplOpenGL3_NewFrame();
+#endif
     ImGui::NewFrame();
     Gui::instance().render();
     ImGui::Render();
+#ifdef __APPLE__
+    if(gl_major < 3) {
+        ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
+    } else {
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    }
+#else
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+#endif
 
     restore_gl_state(state);
 }
 
+#ifndef __APPLE__
 Window input_window(Display* display, GLXDrawable drawable) {
     Window focused = 0;
     int revert = 0;
@@ -232,6 +302,7 @@ Window input_window(Display* display, GLXDrawable drawable) {
     return static_cast<Window>(drawable);
 }
 
+#endif
 void tick_game() {
     Game& game = Game::instance();
 
@@ -244,7 +315,15 @@ void shutdown() {
     swap_hook.remove();
 
     if(imgui_ready) {
+#ifdef __APPLE__
+        if(gl_major < 3) {
+            ImGui_ImplOpenGL2_Shutdown();
+        } else {
+            ImGui_ImplOpenGL3_Shutdown();
+        }
+#else
         ImGui_ImplOpenGL3_Shutdown();
+#endif
         ImGui::DestroyContext();
     }
 
@@ -253,12 +332,18 @@ void shutdown() {
     gl = {};
 
     Input::instance().reset();
+#ifdef __APPLE__
+    native::remove_input();
+#endif
+#ifndef __APPLE__
     focus::reset();
+#endif
     Game::instance().release();
     jni_util::shutdown();
     Gui::instance().reset();
 }
 
+#ifndef __APPLE__
 void unload(Display* display, GLXDrawable drawable) {
     auto original_swap = reinterpret_cast<SwapBuffers>(swap_hook.target());
 
@@ -290,24 +375,55 @@ void hooked_swap_buffers(Display* display, GLXDrawable drawable) {
     render_imgui();
     swap_hook.original<SwapBuffers>()(display, drawable);
 }
+#else
+void hooked_swap_buffers(id context, SEL selector) {
+    auto original = swap_hook.original<SwapBuffers>();
+    if([NSOpenGLContext currentContext] != context) {
+        return original(context, selector);
+    }
+    if(!imgui_ready) {
+        init_imgui();
+    }
+    if(Gui::instance().should_unload()) {
+        shutdown();
+        wraith_reset();
+        return original(context, selector);
+    }
+    update_frame_timing();
+    Input& input = Input::instance();
+    input.set_game_focused(native::focused());
+    input.update(reinterpret_cast<Display*>(1), 0);
+    tick_game();
+    render_imgui();
+    wraith_rendered();
+    return original(context, selector);
+}
+#endif
 }
 
 bool install() {
+#ifdef __APPLE__
+    void* target = gl_util::resolve("CGLFlushDrawable");
+#else
     void* target = gl_util::resolve("glXSwapBuffers");
+#endif
 
     if(!target) {
-        wraith_log << "[Wraith] glXSwapBuffers not found" << std::endl;
+        wraith_log << "[Wraith] Buffer swap function not found" << std::endl;
 
         return false;
     }
 
     if(!swap_hook.install(target, reinterpret_cast<void*>(hooked_swap_buffers))) {
-        wraith_log << "[Wraith] Failed to hook glXSwapBuffers" << std::endl;
+        wraith_log << "[Wraith] Failed to hook buffer swap" << std::endl;
 
         return false;
     }
 
-    wraith_log << "[Wraith] glXSwapBuffers hooked at " << target << std::endl;
+#ifdef __APPLE__
+    native::install_input();
+#endif
+    wraith_log << "[Wraith] Buffer swap hooked at " << target << std::endl;
 
     return true;
 }

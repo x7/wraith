@@ -37,8 +37,19 @@ const std::vector<Launcher> kLaunchers = {
 };
 
 const Markers kMinecraftMarkers = {
-    "net.minecraft", "GradleStart", "launchwrapper", "minecraft", "Minecraft",
-    "LabyMod", "labymod", "OneClient", "oneclient", "Polyfrost", "lunarclient", "lunar", "Lunar",
+    "net.minecraft",
+    "GradleStart",
+    "launchwrapper",
+    "minecraft",
+    "Minecraft",
+    "LabyMod",
+    "labymod",
+    "OneClient",
+    "oneclient",
+    "Polyfrost",
+    "lunarclient",
+    "lunar",
+    "Lunar",
 };
 
 const char* kVersions[] = {"1.8.9", "1.7.10"};
@@ -300,5 +311,13 @@ bool inject(int pid, const std::string& library_path) {
     restore(pid, original);
 
     return true;
+}
+
+std::string executable_path() {
+    return std::filesystem::canonical("/proc/self/exe").string();
+}
+
+std::string injection_error() {
+    return "Injection failed. Check ptrace_scope or debugger permissions.";
 }
 }

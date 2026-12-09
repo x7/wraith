@@ -5,25 +5,54 @@
 #include "modules/module.h"
 
 #include <atomic>
+#include <unistd.h>
 #include <thread>
 
 namespace wraith {
 bool debug = false;
 }
 
-static std::atomic<bool> running{false};
+static std::atomic<bool> initialized{false};
+static std::atomic<bool> frame_reported{false};
+
+static void write_status(const char* status) {
+#ifdef __APPLE__
+    try {
+        const char* home_directory = std::getenv("HOME");
+        std::filesystem::path wraith_directory = std::filesystem::path(home_directory ? home_directory : "/tmp") / ".wraith";
+        std::filesystem::create_directories(wraith_directory);
+        auto status_path = wraith_directory / ("injection-" + std::to_string(getpid()) + ".status");
+        auto temporary_path = status_path.string() + ".tmp";
+        {
+            std::ofstream status_file(temporary_path);
+            status_file << status << '\n';
+        }
+        std::filesystem::rename(temporary_path, status_path);
+    } catch(...) {
+    }
+#endif
+}
+
+extern "C" void wraith_rendered() {
+    if(!frame_reported.exchange(true)) {
+        write_status("ready");
+    }
+}
 
 extern "C" void wraith_reset() {
-    running.store(false);
+    initialized.store(false);
+    frame_reported.store(false);
+    write_status("unloaded");
 }
 
 extern "C" void wraith_init() {
-    bool expected = false;
+    bool expected_state = false;
 
-    if(!running.compare_exchange_strong(expected, true)) {
+    if(!initialized.compare_exchange_strong(expected_state, true)) {
         return;
     }
 
+    write_status("starting");
     std::thread([]() {
         wraith_log << "[Wraith] Initializing..." << std::endl;
         wraith::ModuleManager::instance().init();
@@ -34,6 +63,7 @@ extern "C" void wraith_init() {
         if(!wraith::gl_hook::install()) {
             wraith_log << "[Wraith] GL hook failed, the GUI won't render" << std::endl;
             wraith_reset();
+            write_status("Graphics hook failed to initialize.");
 
             return;
         }
@@ -43,6 +73,9 @@ extern "C" void wraith_init() {
     }).detach();
 }
 
+#ifndef __APPLE__
 __attribute__((constructor)) static void on_library_loaded() {
     wraith_init();
 }
+
+#endif

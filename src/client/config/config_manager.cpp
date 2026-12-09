@@ -2,6 +2,7 @@
 #include "../core/log.h"
 #include "../gui/gui.h"
 #include "../modules/module.h"
+#include "../platform/desktop.h"
 
 #include <algorithm>
 #include <cmath>
@@ -152,8 +153,12 @@ std::string ConfigManager::profile_for_bind(int key) {
 }
 
 void ConfigManager::open_profiles_folder() {
+#ifdef __APPLE__
+    native::open_folder(profiles_dir());
+#else
     std::string command = "xdg-open \"" + profiles_dir() + "\" &";
     std::system(command.c_str());
+#endif
 }
 
 bool ConfigManager::save(const std::string& name) {
@@ -182,7 +187,7 @@ bool ConfigManager::save(const std::string& name) {
         out << "\n  }";
     }
 
-    out << ",\n  \"gui_x\": " << Gui::instance().position().x;
+    out << (first ? "" : ",\n") << "  \"gui_x\": " << Gui::instance().position().x;
     out << ",\n  \"gui_y\": " << Gui::instance().position().y;
     out << "\n}\n";
 

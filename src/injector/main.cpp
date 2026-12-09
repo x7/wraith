@@ -1,7 +1,9 @@
 #include "gui/injector_gui.h"
 #include "platform/platform.h"
 
-#include <cstdio>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -9,59 +11,99 @@
 namespace fs = std::filesystem;
 
 namespace {
+#ifdef __APPLE__
+constexpr const char* kLibraryName = "libwraith-client.dylib";
+#else
 constexpr const char* kLibraryName = "libwraith-client.so";
+#endif
+
+int read_pid(const char* argument) {
+    char* end = nullptr;
+    errno = 0;
+    long pid = std::strtol(argument, &end, 10);
+
+    if(errno || end == argument || *end || pid <= 0 || pid > INT_MAX) {
+        return -1;
+    }
+
+    return static_cast<int>(pid);
+}
+
+std::string find_library() {
+    fs::path executable_folder = fs::path(wraith::platform::executable_path()).parent_path();
+    const fs::path candidates[] = {
+        executable_folder / kLibraryName,
+        executable_folder / ".." / "client" / kLibraryName,
+        executable_folder / ".." / ".." / "src" / "client" / kLibraryName,
+    };
+
+    for(const fs::path& candidate : candidates) {
+        if(fs::is_regular_file(candidate)) {
+            return fs::canonical(candidate).string();
+        }
+    }
+
+    return "";
+}
+
+void print_usage(const char* program) {
+    std::cout << "Usage: " << program << " [--pid PID] [path/to/" << kLibraryName << "]\n"
+              << "Without --pid, opens the graphical injector.\n";
+}
 }
 
 bool debug = false;
 
 int main(int argc, char* argv[]) {
-    if(!debug) {
-        std::freopen("/dev/null", "w", stdout);
-        std::freopen("/dev/null", "w", stderr);
-    }
-
     std::string library_path;
-    int pid = -1;
+    int pid = 0;
 
-    for(int i = 1; i < argc; i++) {
-        std::string arg = argv[i];
+    for(int index = 1; index < argc; index++) {
+        std::string argument = argv[index];
 
-        if((arg == "--pid" || arg == "-p") && i + 1 < argc) {
-            pid = std::atoi(argv[++i]);
-            continue;
+        if(argument == "--help" || argument == "-h") {
+            print_usage(argv[0]);
+            return 0;
         }
 
-        if(library_path.empty() && arg.find(".so") != std::string::npos) {
-            library_path = arg;
-        }
-    }
+        if(argument == "--pid" || argument == "-p") {
+            if(++index == argc) {
+                std::cerr << "Missing PID\n";
+                return 1;
+            }
 
-    fs::path exe_folder = fs::canonical("/proc/self/exe").parent_path();
-    const fs::path candidates[] = {
-        exe_folder / kLibraryName,
-        exe_folder / ".." / "client" / kLibraryName,
-        exe_folder / ".." / ".." / "src" / "client" / kLibraryName,
-    };
+            pid = read_pid(argv[index]);
 
-    for(const fs::path& candidate : candidates) {
-        if(library_path.empty() && fs::exists(candidate)) {
-            library_path = fs::canonical(candidate).string();
+            if(pid < 0) {
+                std::cerr << "Invalid PID\n";
+                return 1;
+            }
+        } else if(library_path.empty()) {
+            library_path = argument;
+        } else {
+            std::cerr << "Unexpected argument: " << argument << '\n';
+            return 1;
         }
     }
 
     if(library_path.empty()) {
-        std::cerr << "[Wraith] Client library not found" << std::endl;
-        std::cerr << "[Wraith] Usage: " << argv[0] << " [--pid <pid>] [path/to/" << kLibraryName << "]" << std::endl;
+        library_path = find_library();
+    }
 
+    if(library_path.empty() || !fs::is_regular_file(library_path)) {
+        std::cerr << "Client library not found\n";
+        print_usage(argv[0]);
         return 1;
     }
 
-    std::cout << "[Wraith] Library: " << library_path << std::endl;
+    library_path = fs::canonical(library_path).string();
 
     if(pid > 0) {
-        std::cout << "[Wraith] Injecting into PID " << pid << std::endl;
         bool injected = wraith::platform::inject(pid, library_path);
-        std::cout << "[Wraith] " << (injected ? "Injection successful" : "Injection failed") << std::endl;
+
+        if(!injected) {
+            std::cerr << wraith::platform::injection_error() << '\n';
+        }
 
         return injected ? 0 : 1;
     }
@@ -69,12 +111,10 @@ int main(int argc, char* argv[]) {
     wraith::InjectorGui gui;
 
     if(!gui.init()) {
-        std::cerr << "[Wraith] Failed to initialize GUI" << std::endl;
-
+        std::cerr << "Failed to open injector window\n";
         return 1;
     }
 
     gui.run(library_path);
-
     return 0;
 }

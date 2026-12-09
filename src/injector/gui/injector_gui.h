@@ -3,6 +3,7 @@
 #include "../platform/platform.h"
 
 #include <atomic>
+#include <memory>
 #include <chrono>
 #include <string>
 #include <unordered_map>
@@ -10,7 +11,9 @@
 
 #include <imgui.h>
 
+#ifndef __APPLE__
 #include <X11/Xlib.h>
+#endif
 
 #ifdef Success
 #undef Success
@@ -34,9 +37,17 @@ private:
         Failed
     };
 
+#ifdef __APPLE__
+    void* native_pool = nullptr;
+    void* native_window = nullptr;
+    void* native_context = nullptr;
+    bool init_window();
+    void shutdown_window();
+#else
     Display* display = nullptr;
     Window window = 0;
     void* glx_context = nullptr;
+#endif
     int width = 480;
     int height = 400;
 
@@ -53,8 +64,12 @@ private:
     Clock::time_point success_time;
     Clock::time_point inject_start_time;
     Clock::time_point last_rescan;
-    std::atomic<bool> inject_done{false};
-    std::atomic<bool> inject_result{false};
+    struct InjectionResult {
+        std::string error;
+        std::atomic<bool> done{false};
+        std::atomic<bool> success{false};
+    };
+    std::shared_ptr<InjectionResult> injection = std::make_shared<InjectionResult>();
 
     ImFont* font_title = nullptr;
     ImFont* font_bold = nullptr;
@@ -62,7 +77,9 @@ private:
     ImFont* font_small = nullptr;
     std::unordered_map<std::string, ImTextureID> icon_textures;
 
+#ifndef __APPLE__
     bool handle_event(const XEvent& event, Atom wm_delete);
+#endif
     void scan_processes();
     bool has_selection() const;
     void draw_ui();

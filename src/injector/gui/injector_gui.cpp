@@ -10,15 +10,19 @@
 #include <iterator>
 #include <thread>
 
+#ifndef __APPLE__
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#endif
 
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_opengl3_loader.h>
 
 namespace wraith {
 namespace {
+#ifndef __APPLE__
 using GLXContext = struct __GLXcontextRec*;
+#endif
 
 constexpr float kPad = 18.0f;
 constexpr float kHeaderHeight = 50.0f;
@@ -26,7 +30,11 @@ constexpr float kRowHeight = 54.0f;
 constexpr float kButtonHeight = 40.0f;
 constexpr float kMinInjectMs = 600.0f;
 constexpr auto kRescanEvery = std::chrono::milliseconds(800);
+#ifdef __APPLE__
+constexpr const char* kFailMessage = "Injection failed. Check debugger access and JVM architecture.";
+#else
 constexpr const char* kFailMessage = "Injection failed. Check ptrace_scope or run with more permissions.";
+#endif
 
 constexpr ImU32 kBackground = IM_COL32(11, 11, 12, 255);
 constexpr ImU32 kTopBar = IM_COL32(15, 15, 17, 255);
@@ -43,6 +51,7 @@ constexpr ImU32 kGreen = IM_COL32(74, 222, 128, 255);
 constexpr ImU32 kGreenFill = IM_COL32(22, 101, 52, 255);
 constexpr ImU32 kRed = IM_COL32(248, 113, 113, 255);
 
+#ifndef __APPLE__
 constexpr int kGlxNone = 0;
 constexpr int kGlxRgba = 4;
 constexpr int kGlxDoubleBuffer = 5;
@@ -54,12 +63,17 @@ constexpr int kGlxDepthSize = 12;
 
 int kVisualAttributes[] = {
     kGlxRgba,
-    kGlxDepthSize, 24,
+    kGlxDepthSize,
+    24,
     kGlxDoubleBuffer,
-    kGlxRedSize, 8,
-    kGlxGreenSize, 8,
-    kGlxBlueSize, 8,
-    kGlxAlphaSize, 8,
+    kGlxRedSize,
+    8,
+    kGlxGreenSize,
+    8,
+    kGlxBlueSize,
+    8,
+    kGlxAlphaSize,
+    8,
     kGlxNone,
 };
 
@@ -72,6 +86,7 @@ struct GlFunctions {
     void (*swap_buffers)(Display*, XID) = nullptr;
 };
 
+#endif
 struct ClientInfo {
     const char* launcher;
     const char* name;
@@ -89,10 +104,10 @@ const ClientInfo kClients[] = {
     {"Vanilla", "Vanilla", icon_vanilla},
 };
 
+#ifndef __APPLE__
 GlFunctions gl;
 
-template <typename T>
-void load(T& function, const char* name) {
+template<typename T> void load(T& function, const char* name) {
     function = reinterpret_cast<T>(dlsym(gl.library, name));
 }
 
@@ -108,6 +123,7 @@ void send_mouse_button(unsigned int button, bool down) {
     }
 }
 
+#endif
 const ClientInfo& client_for(const std::string& launcher) {
     auto found = std::find_if(std::begin(kClients), std::end(kClients), [&](const ClientInfo& client) {
         return launcher == client.launcher;
@@ -150,6 +166,9 @@ InjectorGui::~InjectorGui() {
         ImGui::DestroyContext();
     }
 
+#ifdef __APPLE__
+    shutdown_window();
+#else
     if(display && glx_context && gl.destroy_context) {
         gl.make_current(display, 0, nullptr);
         gl.destroy_context(display, static_cast<GLXContext>(glx_context));
@@ -168,9 +187,15 @@ InjectorGui::~InjectorGui() {
     }
 
     gl = {};
+#endif
 }
 
 bool InjectorGui::init() {
+#ifdef __APPLE__
+    if(!init_window()) {
+        return false;
+    }
+#else
     gl.library = dlopen("libGL.so.1", RTLD_LAZY);
     gl.library = gl.library ? gl.library : dlopen("libGL.so", RTLD_LAZY);
 
@@ -214,7 +239,8 @@ bool InjectorGui::init() {
     std::memset(&attributes, 0, sizeof(attributes));
     attributes.colormap = XCreateColormap(display, root, visual->visual, AllocNone);
     attributes.event_mask = ExposureMask | KeyPressMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | StructureNotifyMask;
-    window = XCreateWindow(display, root, 0, 0, width, height, 0, visual->depth, InputOutput, visual->visual, CWColormap | CWEventMask, &attributes);
+    window = XCreateWindow(
+        display, root, 0, 0, width, height, 0, visual->depth, InputOutput, visual->visual, CWColormap | CWEventMask, &attributes);
     glx_context = gl.create_context(display, visual, nullptr, True);
     XFree(visual);
 
@@ -233,6 +259,7 @@ bool InjectorGui::init() {
 
     gl.make_current(display, window, static_cast<GLXContext>(glx_context));
 
+#endif
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
 
@@ -257,7 +284,11 @@ bool InjectorGui::init() {
     style.Colors[ImGuiCol_ScrollbarGrab] = ImVec4(1, 1, 1, 0.12f);
     style.Colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1, 1, 1, 0.2f);
     style.Colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(1, 1, 1, 0.3f);
+#ifdef __APPLE__
+    ImGui_ImplOpenGL3_Init("#version 150");
+#else
     ImGui_ImplOpenGL3_Init("#version 130");
+#endif
 
     for(const ClientInfo& client : kClients) {
         GLuint texture = 0;
@@ -272,6 +303,7 @@ bool InjectorGui::init() {
     return true;
 }
 
+#ifndef __APPLE__
 bool InjectorGui::handle_event(const XEvent& event, Atom wm_delete) {
     XKeyEvent key_event = event.xkey;
     Window child = 0;
@@ -287,7 +319,8 @@ bool InjectorGui::handle_event(const XEvent& event, Atom wm_delete) {
         ImGui::GetIO().AddMousePosEvent(static_cast<float>(event.xmotion.x), static_cast<float>(event.xmotion.y));
 
         if(dragging) {
-            XMoveWindow(display, window, window_start_x + event.xmotion.x_root - drag_start_x, window_start_y + event.xmotion.y_root - drag_start_y);
+            XMoveWindow(display, window, window_start_x + event.xmotion.x_root - drag_start_x,
+                window_start_y + event.xmotion.y_root - drag_start_y);
         }
 
         break;
@@ -344,6 +377,7 @@ void InjectorGui::run(const std::string& library) {
     }
 }
 
+#endif
 void InjectorGui::scan_processes() {
     processes = platform::find_minecraft();
     selected = processes.size() == 1 ? 0 : -1;
@@ -380,13 +414,14 @@ void InjectorGui::draw_ui() {
 
     float elapsed_ms = std::chrono::duration<float, std::milli>(now - inject_start_time).count();
 
-    if(state == State::Injecting && inject_done && elapsed_ms >= kMinInjectMs) {
-        state = inject_result ? State::Injected : State::Failed;
+    if(state == State::Injecting && injection->done && elapsed_ms >= kMinInjectMs) {
+        state = injection->success ? State::Injected : State::Failed;
         success_time = now;
     }
 
     ImVec2 size(static_cast<float>(width), static_cast<float>(height));
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings;
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse |
+                             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings;
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(size);
@@ -407,7 +442,7 @@ void InjectorGui::draw_ui() {
 
     bool has_status = state == State::Injected || state == State::Failed;
     ImVec2 list_min(kPad, top + font_small->FontSize + 10.0f);
-    ImVec2 list_max(right, height - kPad - kButtonHeight - (has_status ? 34.0f : 14.0f));
+    ImVec2 list_max(right, height - kPad - kButtonHeight - (has_status ? 70.0f : 14.0f));
 
     if(processes.empty()) {
         const char* title = "No Minecraft found";
@@ -434,7 +469,8 @@ void InjectorGui::draw_ui() {
 
     bool retry = state == State::Failed;
     bool can_click = (state == State::SelectProcess && has_selection()) || retry;
-    std::string label = has_selection() ? std::string("Inject into ") + client_for(processes[selected].launcher).name : "Select an instance";
+    std::string label =
+        has_selection() ? std::string("Inject into ") + client_for(processes[selected].launcher).name : "Select an instance";
     ImVec2 button_min(kPad, height - kPad - kButtonHeight);
     ImVec2 button_max(width - kPad, height - kPad);
     ImVec2 status_pos(kPad, button_min.y - 22.0f);
@@ -460,7 +496,15 @@ void InjectorGui::draw_ui() {
 
     if(retry) {
         label = "Retry";
-        put(draw_list, font_small, status_pos, kRed, kFailMessage, width - kPad * 2.0f);
+        const char* error = injection->error.empty() ? kFailMessage : injection->error.c_str();
+        put(draw_list, font_small, ImVec2(kPad, button_min.y - 58.0f), kRed, error, width - kPad * 2.0f);
+        if(hovering(ImVec2(kPad, button_min.y - 60.0f), button_min)) {
+            ImGui::BeginTooltip();
+            ImGui::PushTextWrapPos(440.0f);
+            ImGui::TextUnformatted(error);
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
     }
 
     ImVec2 label_size = measure(font_bold, label.c_str());
@@ -498,13 +542,15 @@ void InjectorGui::draw_ui() {
     if(pressed && !retry) {
         int pid = processes[selected].pid;
         state = State::Injecting;
-        inject_done = false;
-        inject_result = false;
+        injection = std::make_shared<InjectionResult>();
         inject_start_time = Clock::now();
 
-        std::thread([this, pid, library = library_path]() {
-            inject_result = platform::inject(pid, library);
-            inject_done = true;
+        std::thread([result = injection, pid, library = library_path]() {
+            result->success = platform::inject(pid, library);
+            if(!result->success) {
+                result->error = platform::injection_error();
+            }
+            result->done = true;
         }).detach();
     }
 

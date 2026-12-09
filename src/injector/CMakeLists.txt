@@ -1,4 +1,6 @@
-find_package(X11 REQUIRED)
+if(NOT APPLE)
+    find_package(X11 REQUIRED)
+endif()
 
 add_library(imgui-injector STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -16,9 +18,14 @@ target_include_directories(imgui-injector PUBLIC
 set(INJECTOR_SOURCES
     main.cpp
     gui/injector_gui.cpp
-    platform/linux.cpp
 )
 
+if(APPLE)
+    list(APPEND INJECTOR_SOURCES platform/macos.cpp gui/injector_gui_macos.mm)
+    target_sources(imgui-injector PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_osx.mm)
+else()
+    list(APPEND INJECTOR_SOURCES platform/linux.cpp)
+endif()
 add_executable(wraith-injector ${INJECTOR_SOURCES})
 
 target_include_directories(wraith-injector PRIVATE
@@ -28,6 +35,11 @@ target_include_directories(wraith-injector PRIVATE
 
 target_link_libraries(wraith-injector PRIVATE
     imgui-injector
-    dl
+    ${CMAKE_DL_LIBS}
+    Threads::Threads
     ${X11_LIBRARIES}
 )
+
+if(APPLE)
+    target_link_libraries(wraith-injector PRIVATE "-framework Cocoa" "-framework OpenGL" "-framework Carbon" "-framework GameController" "-framework Security")
+endif()

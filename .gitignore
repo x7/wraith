@@ -19,3 +19,6 @@ CMakeFiles/
 *.exp
 *.ilk
 build-autotest/
+
+*.dylib
+build-intel/

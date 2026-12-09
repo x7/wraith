@@ -10,6 +10,8 @@ struct McProcess {
     std::string version;
 };
 
+std::string executable_path();
 std::vector<McProcess> find_minecraft();
 bool inject(int pid, const std::string& library_path);
+std::string injection_error();
 }

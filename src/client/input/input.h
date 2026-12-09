@@ -4,8 +4,7 @@
 #include <map>
 #include <string>
 
-#include <X11/Xlib.h>
-#include <X11/keysym.h>
+#include "../platform/keys.h"
 
 namespace wraith {
 class Input {
@@ -29,7 +28,11 @@ public:
     bool system_cursor_hidden(JNIEnv* env);
 
 private:
-    enum class ScreenState { Empty, Ours, Foreign };
+    enum class ScreenState {
+        Empty,
+        Ours,
+        Foreign
+    };
 
     Input() = default;
 
@@ -69,6 +72,7 @@ private:
     jfieldID living_strafe_fid = nullptr;
     jmethodID display_screen = nullptr;
     jobject dummy_screen = nullptr;
+    jobject previous_screen = nullptr;
     std::map<std::string, jobject> keybinds;
     jfieldID keybind_pressed_fid = nullptr;
 

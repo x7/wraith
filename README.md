@@ -2,10 +2,10 @@
 
 # Wraith
 
-A lightweight injectable client for Minecraft 1.7.10 and 1.8.9 on Linux.
+A lightweight injectable client for Minecraft 1.7.10 and 1.8.9 on Linux and macOS.
 
 ![Minecraft](https://img.shields.io/badge/minecraft-1.7.10%20%7C%201.8.9-62b47a)
-![Platform](https://img.shields.io/badge/platform-linux-informational)
+![Platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS-informational)
 ![Language](https://img.shields.io/badge/c%2B%2B-17-blue)
 
 </div>
@@ -31,7 +31,7 @@ The injector finds running instances by itself and shows which client and versio
 
 ## Building
 
-You need CMake 3.16+, a C++17 compiler, the X11 and OpenGL development headers and a JDK (for the JNI headers).
+You need CMake 3.16+, a C++17 compiler and a JDK (for the JNI headers). Linux also requires X11 and OpenGL development headers. macOS requires Xcode Command Line Tools (`xcode-select --install`); it uses native Cocoa input and OpenGL without XQuartz.
 
 ```bash
 cmake -S . -B build
@@ -43,7 +43,8 @@ ImGui is downloaded by CMake on the first build. You end up with:
 | File | What it is |
 |---|---|
 | `build/src/injector/wraith-injector` | The injector |
-| `build/src/client/libwraith-client.so` | The client library |
+| `build/src/client/libwraith-client.so` | Linux client library |
+| `build/src/client/libwraith-client.dylib` | macOS client library |
 
 If CMake can't find the JNI headers, set `JAVA_HOME` to your JDK.
 
@@ -61,11 +62,25 @@ Pick your game from the list and press **Inject**. To skip the window, pass the 
 ./build/src/injector/wraith-injector --pid <pid>
 ```
 
-The injector attaches with ptrace. If injecting fails, run it with `sudo` or allow ptrace for the session:
+On Linux, the injector attaches with ptrace. If injecting fails, run it with `sudo` or allow ptrace for the session:
 
 ```bash
 echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
 ```
+
+### macOS
+
+The macOS injector has the same process picker as Linux. Pass `--pid` to inject from the terminal instead. LLDB needs a Java runtime with the `com.apple.security.get-task-allow` entitlement; if the runtime blocks attachment, select a debug-enabled runtime in your launcher and restart Minecraft.
+
+The default build uses your Mac's architecture. For an Intel JVM on Apple Silicon:
+
+```bash
+cmake -S . -B build-intel -DCMAKE_OSX_ARCHITECTURES=x86_64
+cmake --build build-intel
+./build-intel/src/injector/wraith-injector --pid <pid>
+```
+
+The overlay uses Cocoa's OpenGL buffer swap and selects the renderer for the game's OpenGL version. Metal-only renderers are unsupported. Input comes from local Cocoa events, and text entry currently assumes a US keyboard layout. Profiles use the same key values on Linux and macOS.
 
 ## Controls
 

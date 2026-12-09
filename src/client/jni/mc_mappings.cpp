@@ -13,31 +13,51 @@ constexpr jint kFinal = 0x0010;
 constexpr jint kNative = 0x0100;
 constexpr jint kAbstract = 0x0400;
 
-const char* const kGetMinecraft[] = {"getMinecraft", "func_71410_x", "m_20213497", "IllllIIIIIlIlllllllllIIlI", "IlIIIlllIIIIIlIlllIIIIlII", nullptr};
-const char* const kTheMinecraft[] = {"theMinecraft", "field_71432_P", "f_33079084", "IllIIllllIIIIllllIlllllIl", "IlIIIIIlIlllllllIIlIlIIll", nullptr};
-const char* const kPlayer[] = {"thePlayer", "field_71439_g", "f_87802874", "f_28396371", "IllIIIIIlIllIIlIIlIlllIll", "IlllIIIIllIlIllIIIlIlllll", nullptr};
-const char* const kGameSettings[] = {"gameSettings", "field_71474_y", "f_58088711", "f_72403672", "IlllllIIllIlIIllIlIllIlII", "IlIIIlIIlIlIlIIIllIIIlIII", nullptr};
-const char* const kCurrentScreen[] = {"currentScreen", "field_71462_r", "f_70816363", "IllIlllllIIlllIlllllIlIIl", "IlIllIllIIIlllIIIIlllllII", nullptr};
-const char* const kInGameFocus[] = {"inGameHasFocus", "field_71415_G", "f_92501186", "IlIIIlIIlIlIllllIlIllllIl", "IlIlIllIIlIllIIllIlIIIlIl", nullptr};
-const char* const kDisplayScreen[] = {"displayGuiScreen", "func_147108_a", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const char* const kGetMinecraft[] = {
+    "getMinecraft", "func_71410_x", "m_20213497", "IllllIIIIIlIlllllllllIIlI", "IlIIIlllIIIIIlIlllIIIIlII", nullptr};
+const char* const kTheMinecraft[] = {
+    "theMinecraft", "field_71432_P", "f_33079084", "IllIIllllIIIIllllIlllllIl", "IlIIIIIlIlllllllIIlIlIIll", nullptr};
+const char* const kPlayer[] = {
+    "thePlayer", "field_71439_g", "f_87802874", "f_28396371", "IllIIIIIlIllIIlIIlIlllIll", "IlllIIIIllIlIllIIIlIlllll", nullptr};
+const char* const kGameSettings[] = {
+    "gameSettings", "field_71474_y", "f_58088711", "f_72403672", "IlllllIIllIlIIllIlIllIlII", "IlIIIlIIlIlIlIIIllIIIlIII", nullptr};
+const char* const kCurrentScreen[] = {
+    "currentScreen", "field_71462_r", "f_70816363", "IllIlllllIIlllIlllllIlIIl", "IlIllIllIIIlllIIIIlllllII", nullptr};
+const char* const kInGameFocus[] = {
+    "inGameHasFocus", "field_71415_G", "f_92501186", "IlIIIlIIlIlIllllIlIllllIl", "IlIlIllIIlIllIIllIlIIIlIl", nullptr};
+const char* const kDisplayScreen[] = {
+    "displayGuiScreen", "func_147108_a", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
 const char* const kDrawScreen[] = {"drawScreen", "func_73863_a", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
 const char* const kPauseGame[] = {"doesGuiPauseGame", "func_73868_f", "IlIIllIIllIlIIIllllIIllIl", "IllllllIlllllllIIlIIIIIII", nullptr};
-const char* const kHandleKeyboard[] = {"handleKeyboardInput", "func_146282_l", "IlllIlIllIlIlIlllIIlIlIlI", "IlIIlIlIllllIIIIIllIIIllI", nullptr};
+const char* const kHandleKeyboard[] = {
+    "handleKeyboardInput", "func_146282_l", "IlllIlIllIlIlIlllIIlIlIlI", "IlIIlIlIllllIIIIIllIIIllI", nullptr};
 const char* const kHandleInput[] = {"handleInput", "func_146269_k", "IlIllIIllllIlIllIIlIIllll", "IlIIllllIlIlIIlIlllIIllII", nullptr};
 const char* const kHandleMouse[] = {"handleMouseInput", "func_146274_d", "IlIlIIIIIlIIlIlllIlIIIIlI", "IlIlIlIIlIIIlllIlllllIlII", nullptr};
-const char* const kKeybindDescription[] = {"keyDescription", "field_74515_c", "f_54130288", "IlIlIIlIlIlIlIlIlIIIIlIIl", "IlllIIIlIIIlIlIIlIIIlIllI", nullptr};
-const char* const kKeybindPressed[] = {"pressed", "field_74513_e", "f_12238520", "IllIIIlIIlIIlIlIIlllIIllI", "IlIlIlIIlIIIlllIlllllIlII", nullptr};
-const char* const kSetKeyState[] = {"setKeyBindState", "func_74510_a", "m_57566831", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const char* const kKeybindDescription[] = {
+    "keyDescription", "field_74515_c", "f_54130288", "IlIlIIlIlIlIlIlIlIIIIlIIl", "IlllIIIlIIIlIlIIlIIIlIllI", nullptr};
+const char* const kKeybindPressed[] = {
+    "pressed", "field_74513_e", "f_12238520", "IllIIIlIIlIIlIlIIlllIIllI", "IlIlIlIIlIIIlllIlllllIlII", nullptr};
+const char* const kSetKeyState[] = {
+    "setKeyBindState", "func_74510_a", "m_57566831", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
 const char* const kUnpressAllKeys[] = {"unPressAllKeys", "func_74506_a", "IlIIllIIllIlIIIllllIIllIl", "IlllIlIIIlIIIlllIIllIIlIl", nullptr};
-const char* const kMoveForward[] = {"moveForward", "field_70701_bs", "f_21699669", "IllllIlIIlIIIlllIIlIIllII", "IlIllIIIIllIllIIIIIlIlIll", nullptr};
-const char* const kInputForward[] = {"moveForward", "field_78900_b", "f_81168741", "IllIIllllIIIIllllIlllllIl", "IlIlIIIIllIIIIIlIlIllIllI", nullptr};
-const char* const kInputStrafe[] = {"moveStrafe", "field_78902_a", "f_54482307", "IlIIlllIIllIlIIIlIIIlIIlI", "IlIIlIIlIIIIIllllIIIIIIII", nullptr};
-const char* const kKeybindCode[] = {"keyCode", "field_74512_d", "f_57264828", "IlIlIIIlIllllIlIlIIlIIlIl", "IllIIIIIlIlIIllIIllIllIIl", "field_1664", nullptr};
-const char* const kPressTime[] = {"pressTime", "field_151474_i", "f_40334952", "IlIlIIIIIlIIlIlllIlIIIIlI", "IlIlllIlIlIllllIIlIIIllIl", "field_1662", nullptr};
-const char* const kOnTick[] = {"onTick", "func_74507_a", "m_48437315", "IlIIIIIllllIllIIIlIllIIII", "IlIIlllllllllIlIlIlIIIlII", "method_1427", nullptr};
-const char* const kLeftClickCounter[] = {"leftClickCounter", "field_71429_W", "f_12143847", "IllIIIlIIlIIlIlIIlllIIllI", "IllIllIllIIIlIIIlIIIlIlll", "field_1729", nullptr};
-const char* const kObjectMouseOver[] = {"objectMouseOver", "field_71476_x", "f_81460813", "IlIllIlIIlIllIIIIlIIIlllI", "IlllIlllIlIlIlllIIIIlIIlI", "field_1765", nullptr};
-const char* const kMoveStrafing[] = {"moveStrafing", "field_70702_br", "f_33223369", "IllllIlIllllIIlIIIIIIllII", "IlIIIllllIllIIIlIlIIIIlIl", nullptr};
+const char* const kMoveForward[] = {
+    "moveForward", "field_70701_bs", "f_21699669", "IllllIlIIlIIIlllIIlIIllII", "IlIllIIIIllIllIIIIIlIlIll", nullptr};
+const char* const kInputForward[] = {
+    "moveForward", "field_78900_b", "f_81168741", "IllIIllllIIIIllllIlllllIl", "IlIlIIIIllIIIIIlIlIllIllI", nullptr};
+const char* const kInputStrafe[] = {
+    "moveStrafe", "field_78902_a", "f_54482307", "IlIIlllIIllIlIIIlIIIlIIlI", "IlIIlIIlIIIIIllllIIIIIIII", nullptr};
+const char* const kKeybindCode[] = {
+    "keyCode", "field_74512_d", "f_57264828", "IlIlIIIlIllllIlIlIIlIIlIl", "IllIIIIIlIlIIllIIllIllIIl", "field_1664", nullptr};
+const char* const kPressTime[] = {
+    "pressTime", "field_151474_i", "f_40334952", "IlIlIIIIIlIIlIlllIlIIIIlI", "IlIlllIlIlIllllIIlIIIllIl", "field_1662", nullptr};
+const char* const kOnTick[] = {
+    "onTick", "func_74507_a", "m_48437315", "IlIIIIIllllIllIIIlIllIIII", "IlIIlllllllllIlIlIlIIIlII", "method_1427", nullptr};
+const char* const kLeftClickCounter[] = {
+    "leftClickCounter", "field_71429_W", "f_12143847", "IllIIIlIIlIIlIlIIlllIIllI", "IllIllIllIIIlIIIlIIIlIlll", "field_1729", nullptr};
+const char* const kObjectMouseOver[] = {
+    "objectMouseOver", "field_71476_x", "f_81460813", "IlIllIlIIlIllIIIIlIIIlllI", "IlllIlllIlIlIlllIIIIlIIlI", "field_1765", nullptr};
+const char* const kMoveStrafing[] = {
+    "moveStrafing", "field_70702_br", "f_33223369", "IllllIlIllllIIlIIIIIIllII", "IlIIIllllIllIIIlIlIIIIlIl", nullptr};
 
 struct ScreenMethods {
     std::string draw;
@@ -62,7 +82,7 @@ bool name_matches(const std::string& name, const char* const* names) {
     return false;
 }
 
-template <typename Info>
+template<typename Info>
 std::string pick_member(const std::vector<Info>& members, const char* const* names, const std::string& sig, bool allow_fallback = true) {
     std::string first;
 
@@ -81,8 +101,7 @@ std::string pick_member(const std::vector<Info>& members, const char* const* nam
     return allow_fallback ? first : "";
 }
 
-template <typename Attempt>
-void try_fields(const std::vector<ju::FieldInfo>& fields, const char* const* names, Attempt attempt) {
+template<typename Attempt> void try_fields(const std::vector<ju::FieldInfo>& fields, const char* const* names, Attempt attempt) {
     for(const ju::FieldInfo& field : fields) {
         if(name_matches(field.name, names) && attempt(field)) {
             return;
@@ -96,8 +115,7 @@ void try_fields(const std::vector<ju::FieldInfo>& fields, const char* const* nam
     }
 }
 
-template <typename Visit>
-void walk_hierarchy(JNIEnv* env, jclass start, Visit visit) {
+template<typename Visit> void walk_hierarchy(JNIEnv* env, jclass start, Visit visit) {
     jclass current = static_cast<jclass>(env->NewLocalRef(start));
 
     while(current) {
@@ -197,7 +215,8 @@ ScreenMethods scan_screen_methods(jvmtiEnv* jvmti, jvmtiEnv* bytecode_jvmti, jcl
         bool pause_named = pause_candidate && name_matches(method.name, kPauseGame);
         jint length = 0;
         unsigned char* bytes = nullptr;
-        bool has_bytes = pause_candidate && !pause_named && bytecode_jvmti && bytecode_jvmti->GetBytecodes(method.id, &length, &bytes) == JVMTI_ERROR_NONE && bytes;
+        bool has_bytes = pause_candidate && !pause_named && bytecode_jvmti &&
+                         bytecode_jvmti->GetBytecodes(method.id, &length, &bytes) == JVMTI_ERROR_NONE && bytes;
         bool returns_true = has_bytes && length == 2 && bytes[0] == 0x04 && bytes[1] == 0xAC;
         int score = pause_candidate ? 1 : 0;
         score = returns_true ? 2 : score;
@@ -217,7 +236,8 @@ ScreenMethods scan_screen_methods(jvmtiEnv* jvmti, jvmtiEnv* bytecode_jvmti, jcl
 }
 
 std::vector<std::string> float_fields_of_type(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig) {
-    jclass type = sig[0] == 'L' && sig.rfind("Ljava/", 0) != 0 ? McNames::instance().find_class(env, ju::strip_sig(sig.c_str()).c_str()) : nullptr;
+    jclass type =
+        sig[0] == 'L' && sig.rfind("Ljava/", 0) != 0 ? McNames::instance().find_class(env, ju::strip_sig(sig.c_str()).c_str()) : nullptr;
 
     if(!type) {
         return {};
@@ -292,7 +312,7 @@ void McNames::detect(JNIEnv* env) {
     static int attempts = 0;
     static jvmtiEnv* bytecode_jvmti = nullptr;
 
-    if(ready) {
+    if(ready && player_field && living_class && movement_input_field) {
         return;
     }
 
@@ -494,8 +514,7 @@ void McNames::detect(JNIEnv* env) {
     ju::drop(env, {instance, minecraft});
     ready = screen_class && screen_field;
     wraith_log << "[Wraith] Detection " << (ready ? "OK" : "incomplete") << ": minecraft=" << name
-               << " screen=" << (screen_field ? screen_field : "?")
-               << " player=" << (player_field ? player_field : "?")
+               << " screen=" << (screen_field ? screen_field : "?") << " player=" << (player_field ? player_field : "?")
                << " keybind=" << (keybind_class ? keybind_class : "?") << std::endl;
 }
 
@@ -597,7 +616,9 @@ void McNames::detect_crosshair(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo
     ju::drop(env, {hit_class});
 
     for(const ju::FieldInfo& member : hit_fields) {
-        jclass type = member.sig[0] == 'L' && member.sig.rfind("Ljava/", 0) != 0 ? find_class(env, ju::strip_sig(member.sig.c_str()).c_str()) : nullptr;
+        jclass type = member.sig[0] == 'L' && member.sig.rfind("Ljava/", 0) != 0
+                          ? find_class(env, ju::strip_sig(member.sig.c_str()).c_str())
+                          : nullptr;
         size_t constants = type ? names_with_sig(jvmti, type, member.sig.c_str()).size() : 0;
         ju::drop(env, {type});
 

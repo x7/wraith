@@ -5,6 +5,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
+find_package(Threads REQUIRED)
+
 include(FetchContent)
 
 FetchContent_Declare(

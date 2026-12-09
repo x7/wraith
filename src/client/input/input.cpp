@@ -9,7 +9,9 @@
 #include "../modules/module.h"
 
 #include <imgui.h>
+#ifndef __APPLE__
 #include <X11/Xutil.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -35,7 +37,9 @@ constexpr int kGlfwCursorNormal = 0x00034001;
 constexpr int kGlfwCursorDisabled = 0x00034003;
 constexpr const char* kScreenClassName = "WraithScreen";
 
+#ifndef __APPLE__
 const unsigned int kLockMasks[] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
+#endif
 const KeySym kUnbindableKeys[] = {NoSymbol, XK_Shift_L, XK_Control_L, XK_Control_R, XK_Alt_L, XK_Alt_R, XK_Super_L, XK_Super_R};
 const char* const kMovementKeys[] = {"key.forward", "key.back", "key.left", "key.right", "key.jump", "key.sneak"};
 
@@ -66,6 +70,7 @@ std::mutex scroll_mutex;
 double pending_scroll = 0.0;
 ScrollCallback original_scroll_callback = nullptr;
 void* scroll_window = nullptr;
+#ifndef __APPLE__
 bool grab_failed = false;
 
 int on_grab_error(Display*, XErrorEvent*) {
@@ -98,12 +103,32 @@ Bool is_scroll_event(Display*, XEvent* event, XPointer) {
     return is_wheel ? True : False;
 }
 
+#else
+KeySym lookup_keysym(Display*, Window, int code, unsigned int state, char* text, int size, int* length) {
+    KeySym key = native::keysym(code, state != 0);
+    int count = key >= 32 && key < 127 && size > 0 ? 1 : 0;
+    if(count) {
+        text[0] = static_cast<char>(key);
+    }
+    if(length) {
+        *length = count;
+    }
+    return key;
+}
+constexpr unsigned int ShiftMask = 1;
+constexpr unsigned int Button1Mask = 1, Button2Mask = 2, Button3Mask = 4;
+#endif
+
 const GlfwApi& glfw() {
     if(glfw_api.resolved) {
         return glfw_api;
     }
 
+#ifdef __APPLE__
+    std::vector<void*> handles = gl_util::loaded_libraries({"libglfw.dylib", "libglfw.3.dylib"}, {"glfw"});
+#else
     std::vector<void*> handles = gl_util::loaded_libraries({"libglfw.so", "libglfw.so.3"}, {"libglfw.so"});
+#endif
     void* handle = handles.empty() ? RTLD_DEFAULT : handles.front();
     glfw_api.resolved = true;
     glfw_api.set_scroll_callback = reinterpret_cast<SetScrollCallback>(dlsym(handle, "glfwSetScrollCallback"));
@@ -208,7 +233,8 @@ public:
         return pool_count++;
     }
 
-    void add_method(const std::string& name, const std::string& desc, uint16_t max_stack, uint16_t max_locals, const std::vector<uint8_t>& code) {
+    void add_method(
+        const std::string& name, const std::string& desc, uint16_t max_stack, uint16_t max_locals, const std::vector<uint8_t>& code) {
         put_u2(methods, 0x0001);
         put_u2(methods, utf8(name));
         put_u2(methods, utf8(desc));
@@ -262,7 +288,11 @@ void Input::update(Display* x_display, Window window) {
     ConfigManager& config = ConfigManager::instance();
     display = x_display;
     std::memcpy(previous_keys, current_keys, sizeof(current_keys));
+#ifdef __APPLE__
+    native::query_keys(current_keys);
+#else
     XQueryKeymap(x_display, current_keys);
+#endif
     last_pressed_keysym = NoSymbol;
 
     for(int keycode = 0; keycode < 32 * 8 && last_pressed_keysym == NoSymbol; keycode++) {
@@ -281,7 +311,11 @@ void Input::update(Display* x_display, Window window) {
     Window child;
     int root_x, root_y, window_x, window_y;
     unsigned int mask = 0;
+#ifdef __APPLE__
+    native::pointer(window_x, window_y, mask);
+#else
     XQueryPointer(x_display, DefaultRootWindow(x_display), &root, &child, &root_x, &root_y, &window_x, &window_y, &mask);
+#endif
 
     Module* gui_module = ModuleManager::instance().find("GUI");
     KeySym toggle_key = gui_module && gui_module->keybind != 0 ? static_cast<KeySym>(gui_module->keybind) : XK_Shift_R;
@@ -348,7 +382,7 @@ void Input::update(Display* x_display, Window window) {
 
     ModuleManager::instance().update(env, in_game);
 
-    if(!jni_initialized && env && game.is_ready() && game.screen_fid) {
+    if(!jni_initialized && env && game.is_ready() && game.screen_fid && game.player_fid && McNames::instance().movement_input_field) {
         init_jni(env);
     }
 
@@ -367,6 +401,12 @@ void Input::update(Display* x_display, Window window) {
     bool holding = (gui_visible || closing_phase) && !raw_input && env;
 
     if(holding && screen_ready && screen_state(env) != ScreenState::Ours) {
+        jobject screen = game.current_screen(env);
+        if(previous_screen) {
+            env->DeleteGlobalRef(previous_screen);
+        }
+        previous_screen = screen ? env->NewGlobalRef(screen) : nullptr;
+        jni_util::drop(env, {screen});
         set_screen(env, dummy_screen);
         set_in_game_focus(env, false);
     }
@@ -427,7 +467,11 @@ void Input::update(Display* x_display, Window window) {
     if(refocus) {
         drain_lwjgl_events(env);
         set_in_game_focus(env, false);
-        set_screen(env, nullptr);
+        set_screen(env, previous_screen);
+        if(previous_screen) {
+            env->DeleteGlobalRef(previous_screen);
+        }
+        previous_screen = nullptr;
     }
 
     if(refocus && !out_of_world(env)) {
@@ -452,10 +496,16 @@ void Input::update(Display* x_display, Window window) {
     Window next_root;
     Window next_child;
     unsigned int next_mask;
+#ifdef __APPLE__
+    if(feed_mouse) {
+        native::pointer(mouse_x, mouse_y, mask);
+    }
+#else
     child = None;
 
     if(feed_mouse) {
-        XQueryPointer(x_display, window ? window : DefaultRootWindow(x_display), &root, &child, &root_x, &root_y, &mouse_x, &mouse_y, &mask);
+        XQueryPointer(
+            x_display, window ? window : DefaultRootWindow(x_display), &root, &child, &root_x, &root_y, &mouse_x, &mouse_y, &mask);
     }
 
     while(child != None && XQueryPointer(x_display, child, &next_root, &next_child, &root_x, &root_y, &child_x, &child_y, &next_mask)) {
@@ -464,6 +514,7 @@ void Input::update(Display* x_display, Window window) {
         child = next_child;
     }
 
+#endif
     const unsigned int button_masks[3] = {Button1Mask, Button3Mask, Button2Mask};
     const bool held[3] = {mouse_left_held, mouse_right_held, false};
 
@@ -473,15 +524,22 @@ void Input::update(Display* x_display, Window window) {
         raw_down[i] = feed_mouse ? io.MouseDown[i] : held[i];
     }
 
+#ifdef __APPLE__
+    float scroll = native::scroll();
+#else
     float scroll = 0.0f;
+#endif
+#ifndef __APPLE__
     XEvent scroll_event;
 
     while(feed_mouse && XCheckIfEvent(x_display, &scroll_event, is_scroll_event, nullptr)) {
         scroll += scroll_event.xbutton.button == 4 ? 1.0f : -1.0f;
     }
 
+#endif
     const GlfwApi& glfw_functions = glfw();
-    void* glfw_window = feed_mouse && glfw_functions.set_scroll_callback && glfw_functions.current_context ? glfw_functions.current_context() : nullptr;
+    void* glfw_window =
+        feed_mouse && glfw_functions.set_scroll_callback && glfw_functions.current_context ? glfw_functions.current_context() : nullptr;
     bool glfw_usable = glfw_window && !(glfw_functions.should_close && glfw_functions.should_close(glfw_window));
 
     if(!glfw_usable) {
@@ -497,7 +555,8 @@ void Input::update(Display* x_display, Window window) {
     scroll_mutex.unlock();
 
     scroll = std::fabs(glfw_scroll) >= 0.01f ? glfw_scroll : scroll;
-    jint wheel = feed_mouse && std::fabs(scroll) < 0.01f && env && mouse_class && get_dwheel ? env->CallStaticIntMethod(mouse_class, get_dwheel) : 0;
+    jint wheel =
+        feed_mouse && std::fabs(scroll) < 0.01f && env && mouse_class && get_dwheel ? env->CallStaticIntMethod(mouse_class, get_dwheel) : 0;
     wheel = env && jni_util::clear(env) ? 0 : wheel;
 
     if(wheel != 0) {
@@ -586,7 +645,8 @@ void Input::init_jni(JNIEnv* env) {
     jfieldID settings_fid = jni_util::field_id(env, minecraft_class, names.settings_field, names.settings_sig);
     jobject settings = settings_fid && description_fid ? env->GetObjectField(game.minecraft(), settings_fid) : nullptr;
     jclass settings_class = !jni_util::clear(env) && settings ? env->GetObjectClass(settings) : nullptr;
-    std::vector<jni_util::FieldInfo> settings_fields = settings_class ? jni_util::fields_of(jni_util::jvmti(env), settings_class) : std::vector<jni_util::FieldInfo>();
+    std::vector<jni_util::FieldInfo> settings_fields =
+        settings_class ? jni_util::fields_of(jni_util::jvmti(env), settings_class) : std::vector<jni_util::FieldInfo>();
     std::string keybind_sig = names.keybind_class ? std::string("L") + names.keybind_class + ";" : "";
 
     for(const jni_util::FieldInfo& field : settings_fields) {
@@ -608,7 +668,8 @@ void Input::init_jni(JNIEnv* env) {
 
     jni_util::drop(env, {settings_class, settings, keybind, movement, player, living, mouse});
 
-    jclass parent = names.screen_class && names.draw_screen_name && names.pause_game_name ? names.find_class(env, names.screen_class) : nullptr;
+    jclass parent =
+        names.screen_class && names.draw_screen_name && names.pause_game_name ? names.find_class(env, names.screen_class) : nullptr;
     jclass class_class = env->FindClass("java/lang/Class");
     jmethodID get_loader = parent ? jni_util::method_id(env, class_class, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
     jobject loader = get_loader ? env->CallObjectMethod(parent, get_loader) : nullptr;
@@ -635,7 +696,8 @@ void Input::init_jni(JNIEnv* env) {
     writer.add_method("<init>", "()V", 1, 1, {0x2A, 0xB7, static_cast<uint8_t>(super_ctor >> 8), static_cast<uint8_t>(super_ctor), 0xB1});
     writer.add_method(names.pause_game_name, "()Z", 1, 1, {0x03, 0xAC});
 
-    const char* empty_names[] = {names.draw_screen_name, names.key_typed_name, names.handle_keyboard_name, names.handle_input_name, names.handle_mouse_name};
+    const char* empty_names[] = {
+        names.draw_screen_name, names.key_typed_name, names.handle_keyboard_name, names.handle_input_name, names.handle_mouse_name};
     const char* empty_sigs[] = {"(IIF)V", "(CI)V", "()V", "()V", "()V"};
     const uint16_t empty_locals[] = {4, 3, 1, 1, 1};
 
@@ -646,7 +708,9 @@ void Input::init_jni(JNIEnv* env) {
     }
 
     std::vector<uint8_t> bytes = screen_class ? std::vector<uint8_t>() : writer.finish(this_class, super_class);
-    screen_class = screen_class ? screen_class : env->DefineClass(kScreenClassName, loader, reinterpret_cast<const jbyte*>(bytes.data()), static_cast<jsize>(bytes.size()));
+    screen_class = screen_class ? screen_class
+                                : env->DefineClass(kScreenClassName, loader, reinterpret_cast<const jbyte*>(bytes.data()),
+                                      static_cast<jsize>(bytes.size()));
 
     if(env->ExceptionCheck() && debug) {
         env->ExceptionDescribe();
@@ -661,7 +725,9 @@ void Input::init_jni(JNIEnv* env) {
     jmethodID ctor = jni_util::method_id(env, screen_class, "<init>", "()V");
     jobject screen_object = ctor ? env->NewObject(screen_class, ctor) : nullptr;
     screen_object = jni_util::clear(env) ? nullptr : screen_object;
-    jfieldID minecraft_fid = screen_object && names.screen_minecraft_field ? jni_util::field_id(env, parent, names.screen_minecraft_field, names.screen_minecraft_sig) : nullptr;
+    jfieldID minecraft_fid = screen_object && names.screen_minecraft_field
+                                 ? jni_util::field_id(env, parent, names.screen_minecraft_field, names.screen_minecraft_sig)
+                                 : nullptr;
 
     if(minecraft_fid) {
         env->SetObjectField(screen_object, minecraft_fid, game.minecraft());
@@ -682,7 +748,7 @@ void Input::reset() {
     grab(XK_Escape, esc_grabbed, false);
 
     if(env && screen_ready) {
-        set_screen(env, nullptr);
+        set_screen(env, previous_screen);
     }
 
     if(env && !out_of_world(env)) {
@@ -697,6 +763,7 @@ void Input::reset() {
     }
 
     globals.push_back(dummy_screen);
+    globals.push_back(previous_screen);
     globals.push_back(mouse_class);
     globals.push_back(keybind_class);
 
@@ -755,12 +822,24 @@ bool Input::check(const char* keymap, KeySym key) const {
         return false;
     }
 
+#ifdef __APPLE__
+    KeyCode code = native::keycode(key);
+    if(code == 255) {
+        return false;
+    }
+#else
     KeyCode code = XKeysymToKeycode(display, key);
+#endif
 
     return (keymap[code / 8] & (1 << (code % 8))) != 0;
 }
 
 void Input::grab(KeySym key, bool& grabbed, bool wanted) {
+#ifdef __APPLE__
+
+    grabbed = wanted;
+#else
+
     if(grabbed == wanted || !display) {
         return;
     }
@@ -787,6 +866,8 @@ void Input::grab(KeySym key, bool& grabbed, bool wanted) {
     if(wanted && key == XK_Shift_R) {
         wraith_log << "[Wraith] R-Shift grab " << (grabbed ? "ok" : "failed (WM conflict)") << std::endl;
     }
+
+#endif
 }
 
 Input::ScreenState Input::screen_state(JNIEnv* env) {
@@ -815,7 +896,7 @@ void Input::set_screen(JNIEnv* env, jobject screen) {
 
 bool Input::out_of_world(JNIEnv* env) {
     if(!Game::instance().player_fid) {
-        return false;
+        return true;
     }
 
     jobject player = Game::instance().local_player(env);

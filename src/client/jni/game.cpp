@@ -13,9 +13,12 @@ namespace wraith {
 namespace {
 using GetCreatedJavaVMs = jint (*)(JavaVM**, jsize, jsize*);
 
-const char* const kAddChatMessage[] = {"addChatMessage", "func_145747_a", "m_28323918", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
-const char* const kChatSigs[] = {"(Lnet/minecraft/util/IChatComponent;)V", "(Lnet/minecraft/unmapped/C_95231345;)V", "(Leu;)V", "(Lfj;)V", "(LIlIlllIllIIllIIIlllIllIIl;)V", "(LIllIllIlIIllIIlIllIlllIlI;)V"};
-const char* const kComponentClasses[] = {"net/minecraft/util/ChatComponentText", "net/minecraft/unmapped/C_69136080", "fa", "IlllllIIIIIlIIIlllllIlIll", "IllIIlllIIIIlllllIIlllIll"};
+const char* const kAddChatMessage[] = {
+    "addChatMessage", "func_145747_a", "m_28323918", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const char* const kChatSigs[] = {"(Lnet/minecraft/util/IChatComponent;)V", "(Lnet/minecraft/unmapped/C_95231345;)V", "(Leu;)V", "(Lfj;)V",
+    "(LIlIlllIllIIllIIIlllIllIIl;)V", "(LIllIllIlIIllIIlIllIlllIlI;)V"};
+const char* const kComponentClasses[] = {"net/minecraft/util/ChatComponentText", "net/minecraft/unmapped/C_69136080", "fa",
+    "IlllllIIIIIlIIIlllllIlIll", "IllIIlllIIIIlllllIIlllIll"};
 constexpr size_t kChatSigCount = std::size(kChatSigs);
 
 std::mutex chat_mutex;
@@ -117,6 +120,17 @@ JNIEnv* Game::env() {
 
 bool Game::try_init() {
     if(ready) {
+
+        McNames& names = McNames::instance();
+        if(!player_fid || !names.movement_input_field) {
+            JNIEnv* jni = env();
+            if(jni) {
+                names.detect(jni);
+                jclass cls = jni->GetObjectClass(minecraft_instance);
+                player_fid = jni_util::field_id(jni, cls, names.player_field, names.player_sig);
+                jni_util::drop(jni, {cls});
+            }
+        }
         return true;
     }
 
@@ -138,11 +152,14 @@ bool Game::try_init() {
     names.detect(jni);
 
     jclass minecraft_class = names.is_ready() ? names.find_class(jni, names.minecraft_class) : nullptr;
-    jmethodID getter = minecraft_class ? jni->GetStaticMethodID(minecraft_class, names.get_minecraft_name, names.get_minecraft_sig) : nullptr;
+    jmethodID getter =
+        minecraft_class ? jni->GetStaticMethodID(minecraft_class, names.get_minecraft_name, names.get_minecraft_sig) : nullptr;
     jobject minecraft = !jni_util::clear(jni) && getter ? jni->CallStaticObjectMethod(minecraft_class, getter) : nullptr;
     minecraft = jni_util::clear(jni) ? nullptr : minecraft;
 
-    jfieldID static_fid = minecraft_class && !minecraft && names.minecraft_field ? jni->GetStaticFieldID(minecraft_class, names.minecraft_field, names.minecraft_sig) : nullptr;
+    jfieldID static_fid = minecraft_class && !minecraft && names.minecraft_field
+                              ? jni->GetStaticFieldID(minecraft_class, names.minecraft_field, names.minecraft_sig)
+                              : nullptr;
     minecraft = !jni_util::clear(jni) && static_fid ? jni->GetStaticObjectField(minecraft_class, static_fid) : minecraft;
     jni_util::clear(jni);
 
@@ -153,7 +170,9 @@ bool Game::try_init() {
         ready = true;
     }
 
-    const char* status = !names.is_ready() ? "mappings not detected yet" : (!minecraft_class ? "Minecraft class not found" : "Minecraft instance is null, game still loading?");
+    const char* status = !names.is_ready()
+                             ? "mappings not detected yet"
+                             : (!minecraft_class ? "Minecraft class not found" : "Minecraft instance is null, game still loading?");
 
     if(ready || attempts <= 3 || attempts % 300 == 0) {
         wraith_log << "[Wraith] JNI init #" << attempts << ": " << (ready ? "ready" : status) << std::endl;
