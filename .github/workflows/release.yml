@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: sudo apt-get update && sudo apt-get install -y libx11-dev
+
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+
+      - run: |
+          mkdir wraith-linux
+          cp build/src/injector/wraith-injector build/src/client/libwraith-client.so wraith-linux/
+          tar -czf wraith-linux.tar.gz wraith-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: wraith-linux.tar.gz
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build build -j
+
+      - run: |
+          mkdir wraith-macos
+          cp build/src/injector/wraith-injector build/src/client/libwraith-client.dylib wraith-macos/
+          zip -r wraith-macos.zip wraith-macos
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: wraith-macos.zip
+
+  release:
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - run: |
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create latest wraith-linux.tar.gz wraith-macos.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Latest build" --notes "Built from $GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
