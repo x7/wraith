@@ -25,6 +25,11 @@ const Member k1_7_10_members[] = {
     {"func_73868_f", "d", "()Z"},
     {"func_74506_a", "a", "()V"},
     {"func_74510_a", "a", "(IZ)V"},
+    {"field_74512_d", "g", "I"},
+    {"field_151474_i", "i", "I"},
+    {"func_74507_a", "a", "(I)V"},
+    {"field_71429_W", "U", "I"},
+    {"field_71476_x", "t", "Lazu;"},
 };
 
 
@@ -48,6 +53,11 @@ const Member k1_8_9_members[] = {
     {"func_73868_f", "d", "()Z"},
     {"func_74506_a", "a", "()V"},
     {"func_74510_a", "a", "(IZ)V"},
+    {"field_74512_d", "g", "I"},
+    {"field_151474_i", "i", "I"},
+    {"func_74507_a", "a", "(I)V"},
+    {"field_71429_W", "ag", "I"},
+    {"field_71476_x", "s", "Lauh;"},
 };
 
 

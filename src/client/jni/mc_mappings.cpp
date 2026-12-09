@@ -32,6 +32,11 @@ const char* const kUnpressAllKeys[] = {"unPressAllKeys", "func_74506_a", "IlIIll
 const char* const kMoveForward[] = {"moveForward", "field_70701_bs", "f_21699669", "IllllIlIIlIIIlllIIlIIllII", "IlIllIIIIllIllIIIIIlIlIll", nullptr};
 const char* const kInputForward[] = {"moveForward", "field_78900_b", "f_81168741", "IllIIllllIIIIllllIlllllIl", "IlIlIIIIllIIIIIlIlIllIllI", nullptr};
 const char* const kInputStrafe[] = {"moveStrafe", "field_78902_a", "f_54482307", "IlIIlllIIllIlIIIlIIIlIIlI", "IlIIlIIlIIIIIllllIIIIIIII", nullptr};
+const char* const kKeybindCode[] = {"keyCode", "field_74512_d", "f_57264828", "IlIlIIIlIllllIlIlIIlIIlIl", "IllIIIIIlIlIIllIIllIllIIl", "field_1664", nullptr};
+const char* const kPressTime[] = {"pressTime", "field_151474_i", "f_40334952", "IlIlIIIIIlIIlIlllIlIIIIlI", "IlIlllIlIlIllllIIlIIIllIl", "field_1662", nullptr};
+const char* const kOnTick[] = {"onTick", "func_74507_a", "m_48437315", "IlIIIIIllllIllIIIlIllIIII", "IlIIlllllllllIlIlIlIIIlII", "method_1427", nullptr};
+const char* const kLeftClickCounter[] = {"leftClickCounter", "field_71429_W", "f_12143847", "IllIIIlIIlIIlIlIIlllIIllI", "IllIllIllIIIlIIIlIIIlIlll", "field_1729", nullptr};
+const char* const kObjectMouseOver[] = {"objectMouseOver", "field_71476_x", "f_81460813", "IlIllIlIIlIllIIIIlIIIlllI", "IlllIlllIlIlIlllIIIIlIIlI", "field_1765", nullptr};
 const char* const kMoveStrafing[] = {"moveStrafing", "field_70702_br", "f_33223369", "IllllIlIllllIIlIIIIIIllII", "IlIIIllllIllIIIlIlIIIIlIl", nullptr};
 
 struct ScreenMethods {
@@ -453,6 +458,9 @@ void McNames::detect(JNIEnv* env) {
         keybind_pressed_field = store(pick_member(keybind_fields, kKeybindPressed, "Z"));
         set_key_state_name = store(pick_member(keybind_methods, kSetKeyState, "(IZ)V"));
         unpress_all_name = store(pick_member(keybind_methods, kUnpressAllKeys, "()V", false));
+        keybind_code_field = store(pick_member(keybind_fields, kKeybindCode, "I", false));
+        keybind_press_time_field = store(pick_member(keybind_fields, kPressTime, "I", false));
+        on_tick_name = store(pick_member(keybind_methods, kOnTick, "(I)V", false));
         env->DeleteLocalRef(keybind);
     }
 
@@ -461,6 +469,14 @@ void McNames::detect(JNIEnv* env) {
     });
 
     in_game_focus_field = store(pick_member(fields, kInGameFocus, "Z", false));
+    left_click_counter_field = store(pick_member(fields, kLeftClickCounter, "I", false));
+
+    for(const ju::FieldInfo& field : fields) {
+        if(!hit_type_field && field.sig[0] == 'L' && name_matches(field.name, kObjectMouseOver)) {
+            detect_crosshair(env, jvmti, field);
+        }
+    }
+
     minecraft_field = store(pick_member(fields, kTheMinecraft, minecraft_type));
     minecraft_sig = minecraft_field ? store(minecraft_type) : nullptr;
 
@@ -573,5 +589,26 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
     env->DeleteLocalRef(player);
 
     return true;
+}
+
+void McNames::detect_crosshair(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& field) {
+    jclass hit_class = find_class(env, ju::strip_sig(field.sig.c_str()).c_str());
+    std::vector<ju::FieldInfo> hit_fields = hit_class ? ju::fields_of(jvmti, hit_class, true) : std::vector<ju::FieldInfo>();
+    ju::drop(env, {hit_class});
+
+    for(const ju::FieldInfo& member : hit_fields) {
+        jclass type = member.sig[0] == 'L' && member.sig.rfind("Ljava/", 0) != 0 ? find_class(env, ju::strip_sig(member.sig.c_str()).c_str()) : nullptr;
+        size_t constants = type ? names_with_sig(jvmti, type, member.sig.c_str()).size() : 0;
+        ju::drop(env, {type});
+
+        if(constants == 3) {
+            object_mouse_over_field = store(field.name);
+            object_mouse_over_sig = store(field.sig);
+            hit_type_field = store(member.name);
+            hit_type_sig = store(member.sig);
+
+            return;
+        }
+    }
 }
 }

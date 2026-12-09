@@ -1,6 +1,8 @@
 #pragma once
 
 #include <jni.h>
+#include <map>
+#include <string>
 
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
@@ -17,6 +19,7 @@ public:
     bool key_just_pressed(KeySym key) const;
     bool raw_mouse_clicked(int button) const;
     bool raw_mouse_down(int button) const;
+    jobject keybind(const std::string& description) const;
 
     int last_key_pressed() const {
         return last_pressed_keysym;
@@ -66,7 +69,7 @@ private:
     jfieldID living_strafe_fid = nullptr;
     jmethodID display_screen = nullptr;
     jobject dummy_screen = nullptr;
-    jobject movement_keys[6] = {};
+    std::map<std::string, jobject> keybinds;
     jfieldID keybind_pressed_fid = nullptr;
 
     bool check(const char* keymap, KeySym key) const;

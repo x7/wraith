@@ -40,6 +40,10 @@ set(CLIENT_SOURCES
     gui/gui.cpp
     config/config_manager.cpp
     modules/module.cpp
+    modules/combat/left_clicker.cpp
+    modules/movement/sprint.cpp
+    modules/visuals/gui.cpp
+    modules/visuals/notifications.cpp
     input/input.cpp
 )
 

@@ -47,6 +47,15 @@ struct McNames {
     const char* keybind_pressed_field = nullptr;
     const char* set_key_state_name = nullptr;
     const char* unpress_all_name = nullptr;
+    const char* keybind_code_field = nullptr;
+    const char* keybind_press_time_field = nullptr;
+    const char* on_tick_name = nullptr;
+
+    const char* left_click_counter_field = nullptr;
+    const char* object_mouse_over_field = nullptr;
+    const char* object_mouse_over_sig = nullptr;
+    const char* hit_type_field = nullptr;
+    const char* hit_type_sig = nullptr;
 
     const char* living_forward_field = nullptr;
     const char* living_strafe_field = nullptr;
@@ -77,5 +86,6 @@ private:
     const char* store(const std::string& text);
     jclass load_from_game(JNIEnv* env, const char* name);
     bool detect_player(JNIEnv* env, jvmtiEnv* jvmti, const jni_util::FieldInfo& field);
+    void detect_crosshair(JNIEnv* env, jvmtiEnv* jvmti, const jni_util::FieldInfo& field);
 };
 }

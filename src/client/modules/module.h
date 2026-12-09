@@ -1,5 +1,6 @@
 #pragma once
 
+#include <jni.h>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,7 @@ struct Module {
     bool hold_bind = false;
     int keybind = 0;
     std::vector<Setting> settings;
+    void (*update)(JNIEnv* env, Module& module, bool playing) = nullptr;
 
     float toggle_anim = 0.0f;
     float hover_anim = 0.0f;
@@ -57,11 +59,20 @@ struct Module {
     }
 };
 
+Setting make_toggle(const std::string& name, bool on);
+Setting make_mode(const std::string& name, const std::vector<std::string>& modes);
+Setting make_range(const std::string& name, float low, float high, float min, float max);
+
+struct RegisterModule {
+    explicit RegisterModule(Module (*create)());
+};
+
 class ModuleManager {
 public:
     static ModuleManager& instance();
 
     void init();
+    void update(JNIEnv* env, bool in_game);
     std::vector<std::string> categories() const;
     std::vector<Module*> modules_in(const std::string& category);
     Module* find(const std::string& name);

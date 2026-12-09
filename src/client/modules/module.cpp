@@ -1,8 +1,49 @@
 #include "module.h"
+#include "../jni/game.h"
+#include "../jni/jni_util.h"
 
 #include <algorithm>
 
 namespace wraith {
+std::vector<Module (*)()>& module_creators() {
+    static std::vector<Module (*)()> creators;
+
+    return creators;
+}
+
+RegisterModule::RegisterModule(Module (*create)()) {
+    module_creators().push_back(create);
+}
+
+Setting make_toggle(const std::string& name, bool on) {
+    Setting setting;
+    setting.name = name;
+    setting.bool_val = on;
+
+    return setting;
+}
+
+Setting make_mode(const std::string& name, const std::vector<std::string>& modes) {
+    Setting setting;
+    setting.name = name;
+    setting.type = SettingType::Mode;
+    setting.modes = modes;
+
+    return setting;
+}
+
+Setting make_range(const std::string& name, float low, float high, float min, float max) {
+    Setting setting;
+    setting.name = name;
+    setting.type = SettingType::Range;
+    setting.float_val = low;
+    setting.high_val = high;
+    setting.min_val = min;
+    setting.max_val = max;
+
+    return setting;
+}
+
 ModuleManager& ModuleManager::instance() {
     static ModuleManager manager;
 
@@ -10,23 +51,29 @@ ModuleManager& ModuleManager::instance() {
 }
 
 void ModuleManager::init() {
-    Module gui;
-    gui.name = "GUI";
-    gui.category = "Visuals";
-    gui.description = "ClickGUI for module settings";
-    gui.bind_only = true;
+    modules.clear();
 
-    Setting allow_input;
-    allow_input.name = "Allow Input";
-    gui.settings.push_back(allow_input);
+    for(auto create : module_creators()) {
+        modules.push_back(create());
+    }
+}
 
-    Module notifications;
-    notifications.name = "Notifications";
-    notifications.category = "Visuals";
-    notifications.description = "Pops up when a module turns on or off";
-    notifications.enabled = true;
+void ModuleManager::update(JNIEnv* env, bool in_game) {
+    Game& game = Game::instance();
 
-    modules = {gui, notifications};
+    if(!env || !game.is_ready()) {
+        return;
+    }
+
+    jobject player = in_game ? game.local_player(env) : nullptr;
+    bool playing = player != nullptr;
+    jni_util::drop(env, {player});
+
+    for(Module& module : modules) {
+        if(module.update) {
+            module.update(env, module, playing);
+        }
+    }
 }
 
 std::vector<std::string> ModuleManager::categories() const {

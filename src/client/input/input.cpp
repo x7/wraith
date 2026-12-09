@@ -346,6 +346,8 @@ void Input::update(Display* x_display, Window window) {
         }
     }
 
+    ModuleManager::instance().update(env, in_game);
+
     if(!jni_initialized && env && game.is_ready() && game.screen_fid) {
         init_jni(env);
     }
@@ -369,9 +371,11 @@ void Input::update(Display* x_display, Window window) {
         set_in_game_focus(env, false);
     }
 
-    for(jobject keybind : movement_keys) {
-        if(holding && keybind && keybind_pressed_fid) {
-            env->SetBooleanField(keybind, keybind_pressed_fid, JNI_FALSE);
+    for(const char* description : kMovementKeys) {
+        jobject movement_key = holding ? keybind(description) : nullptr;
+
+        if(movement_key && keybind_pressed_fid) {
+            env->SetBooleanField(movement_key, keybind_pressed_fid, JNI_FALSE);
         }
     }
 
@@ -590,15 +594,13 @@ void Input::init_jni(JNIEnv* env) {
         jstring text = !jni_util::clear(env) && bind ? static_cast<jstring>(env->GetObjectField(bind, description_fid)) : nullptr;
         const char* chars = !jni_util::clear(env) && text ? env->GetStringUTFChars(text, nullptr) : nullptr;
         std::string description = chars ? chars : "";
-        auto slot = std::find(std::begin(kMovementKeys), std::end(kMovementKeys), description);
-        size_t index = slot - std::begin(kMovementKeys);
 
         if(chars) {
             env->ReleaseStringUTFChars(text, chars);
         }
 
-        if(index < std::size(kMovementKeys) && !movement_keys[index]) {
-            movement_keys[index] = env->NewGlobalRef(bind);
+        if(!description.empty() && !keybinds.count(description)) {
+            keybinds[description] = env->NewGlobalRef(bind);
         }
 
         jni_util::drop(env, {text, bind});
@@ -688,7 +690,12 @@ void Input::reset() {
     }
 
     restore_scroll();
-    std::vector<jobject> globals(std::begin(movement_keys), std::end(movement_keys));
+    std::vector<jobject> globals;
+
+    for(const auto& [description, binding] : keybinds) {
+        globals.push_back(binding);
+    }
+
     globals.push_back(dummy_screen);
     globals.push_back(mouse_class);
     globals.push_back(keybind_class);
@@ -700,6 +707,12 @@ void Input::reset() {
     }
 
     *this = Input();
+}
+
+jobject Input::keybind(const std::string& description) const {
+    auto found = keybinds.find(description);
+
+    return found == keybinds.end() ? nullptr : found->second;
 }
 
 bool Input::key_down(KeySym key) const {
