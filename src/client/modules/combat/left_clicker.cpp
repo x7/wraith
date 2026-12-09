@@ -37,9 +37,6 @@ enum class ClickMode {
 
 bool resolved = false;
 jfieldID click_counter_fid = nullptr;
-jfieldID mouse_over_fid = nullptr;
-jfieldID hit_type_fid = nullptr;
-jmethodID ordinal = nullptr;
 
 bool clicking = false;
 int clicks = 0;
@@ -51,7 +48,8 @@ Clock::time_point last_click;
 void update(JNIEnv* env, Module& module, bool playing) {
     Input& input = Input::instance();
     McNames& names = McNames::instance();
-    jobject minecraft = Game::instance().minecraft();
+    Game& game = Game::instance();
+    jobject minecraft = game.minecraft();
     jobject attack = input.keybind("key.attack");
 
     if(!attack) {
@@ -60,14 +58,9 @@ void update(JNIEnv* env, Module& module, bool playing) {
 
     if(!resolved) {
         jclass minecraft_class = env->GetObjectClass(minecraft);
-        jclass hit_class = names.object_mouse_over_sig ? names.find_class(env, jni_util::strip_sig(names.object_mouse_over_sig).c_str()) : nullptr;
-        jclass enum_class = env->FindClass("java/lang/Enum");
         click_counter_fid = jni_util::field_id(env, minecraft_class, names.left_click_counter_field, "I");
-        mouse_over_fid = jni_util::field_id(env, minecraft_class, names.object_mouse_over_field, names.object_mouse_over_sig);
-        hit_type_fid = jni_util::field_id(env, hit_class, names.hit_type_field, names.hit_type_sig);
-        ordinal = jni_util::method_id(env, enum_class, "ordinal", "()I");
         resolved = true;
-        jni_util::drop(env, {enum_class, hit_class, minecraft_class});
+        env->DeleteLocalRef(minecraft_class);
     }
 
     bool mouse_down = input.raw_mouse_down(0) && !input.raw_mouse_down(1);
@@ -77,16 +70,14 @@ void update(JNIEnv* env, Module& module, bool playing) {
         input.set_keybind_down(env, attack, false);
     }
 
-    bool check_block = should_click && module.setting("Allow Breaking Blocks")->bool_val && mouse_over_fid && hit_type_fid && ordinal;
-    jobject mouse_over = check_block ? env->GetObjectField(minecraft, mouse_over_fid) : nullptr;
-    jobject hit_type = mouse_over ? env->GetObjectField(mouse_over, hit_type_fid) : nullptr;
+    bool check_block = should_click && module.setting("Allow Breaking Blocks")->bool_val;
+    jobject mouse_over = check_block ? game.mouse_over(env) : nullptr;
 
-    if(hit_type && env->CallIntMethod(hit_type, ordinal) == 1) {
+    if(mouse_over && game.hit_of(env, mouse_over) == Hit::Block) {
         should_click = false;
     }
 
-    jni_util::clear(env);
-    jni_util::drop(env, {hit_type, mouse_over});
+    jni_util::drop(env, {mouse_over});
 
     Clock::time_point now = Clock::now();
 

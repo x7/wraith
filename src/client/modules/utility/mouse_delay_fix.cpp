@@ -1,6 +1,5 @@
 #include "../module.h"
 #include "../../core/log.h"
-#include "../../jni/chat.h"
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
@@ -8,9 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <iterator>
-#include <utility>
 #include <string>
 #include <vector>
 
@@ -40,16 +36,6 @@ const Names kGetLook = {
 constexpr jint kNoBody = 0x0008 | 0x0100 | 0x0400;
 constexpr unsigned char kPrefixLength = 13;
 
-const std::pair<const char*, const char*> kFixers[] = {
-    {"Lclub/sk1er/patcher/", "Patcher"},
-    {"Lcom/moonsworth/", "Lunar Client"},
-    {"Lnet/labymod/", "LabyMod"},
-    {"Lnet/badlion/", "Badlion"},
-    {"Lcom/cheatbreaker/", "CheatBreaker"},
-    {"Lorg/polyfrost/", "OneClient"},
-    {"Lcc/polyfrost/", "OneClient"},
-};
-
 enum class FixState {
     Unknown,
     Checking,
@@ -71,7 +57,6 @@ std::string look_sig;
 FixState state = FixState::Unknown;
 bool patched = false;
 bool want_patch = false;
-bool was_enabled = false;
 bool has_last_look = false;
 double last_look[3] = {};
 int clean_turns = 0;
@@ -349,37 +334,6 @@ float angle_between(const double a[3], const double b[3]) {
     return static_cast<float>(std::acos(std::clamp(dot / len, -1.0, 1.0)) * 57.29578);
 }
 
-std::string fixer_name() {
-    jint count = 0;
-    jclass* classes = nullptr;
-    bool loaded[std::size(kFixers)] = {};
-
-    if(patcher->GetLoadedClasses(&count, &classes) != JVMTI_ERROR_NONE) {
-        return "Your client";
-    }
-
-    for(int i = 0; i < count; i++) {
-        char* sig = nullptr;
-        patcher->GetClassSignature(classes[i], &sig, nullptr);
-
-        for(size_t idx = 0; sig && idx < std::size(kFixers); idx++) {
-            loaded[idx] = loaded[idx] || std::strncmp(sig, kFixers[idx].first, std::strlen(kFixers[idx].first)) == 0;
-        }
-
-        jni_util::jfree(patcher, sig);
-    }
-
-    jni_util::jfree(patcher, classes);
-    auto first = std::find(std::begin(loaded), std::end(loaded), true);
-
-    return first != std::end(loaded) ? kFixers[first - std::begin(loaded)].second : "Your client";
-}
-
-void announce_fixed() {
-    std::string name = fixer_name();
-    chat::queue("§b[§dWraith§b] §fMouse Delay Fix §8| §e" + name + " already fixes this");
-}
-
 void check_turn(JNIEnv* env, jobject player) {
     jobject vanilla = env->CallObjectMethod(player, look_mid, 1.0f);
     jobject fixed = env->CallNonvirtualObjectMethod(player, entity_class, entity_look_mid, 1.0f);
@@ -410,7 +364,6 @@ void check_turn(JNIEnv* env, jobject player) {
 
     if(clean_turns >= 30 && laggy_turns == 0) {
         state = FixState::AlreadyFixed;
-        announce_fixed();
     }
 }
 
@@ -431,11 +384,6 @@ void update(JNIEnv* env, Module& module, bool) {
         check_turn(env, player);
     }
 
-    if(module.enabled && !was_enabled && state == FixState::AlreadyFixed) {
-        announce_fixed();
-    }
-
-    was_enabled = module.enabled;
     jni_util::drop(env, {player});
     bool want = module.enabled && state == FixState::Needed;
 

@@ -3,6 +3,13 @@
 #include <jni.h>
 
 namespace wraith {
+enum class Hit {
+    Miss,
+    Block,
+    Entity,
+    Unknown
+};
+
 class Game {
 public:
     static Game& instance();
@@ -12,6 +19,8 @@ public:
     JNIEnv* env();
     jobject local_player(JNIEnv* env);
     jobject current_screen(JNIEnv* env);
+    jobject mouse_over(JNIEnv* env);
+    Hit hit_of(JNIEnv* env, jobject mouse_over);
 
     bool is_ready() const {
         return ready;
@@ -31,5 +40,11 @@ private:
     jobject minecraft_instance = nullptr;
     bool ready = false;
     int attempts = 0;
+    bool hit_resolved = false;
+    jfieldID mouse_over_fid = nullptr;
+    jfieldID hit_type_fid = nullptr;
+    jmethodID ordinal_mid = nullptr;
+
+    void resolve_hit(JNIEnv* env);
 };
 }

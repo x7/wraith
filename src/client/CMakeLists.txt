@@ -54,6 +54,7 @@ set(CLIENT_SOURCES
     modules/movement/no_jump_delay.cpp
     modules/movement/null_move.cpp
     modules/movement/sprint.cpp
+    modules/utility/fast_place.cpp
     modules/utility/mouse_delay_fix.cpp
     modules/utility/no_hit_delay.cpp
     modules/visuals/anti_debuff.cpp

@@ -218,6 +218,38 @@ jobject Game::current_screen(JNIEnv* env) {
     return read_object(env, minecraft_instance, screen_fid);
 }
 
+void Game::resolve_hit(JNIEnv* env) {
+    McNames& names = McNames::instance();
+    jclass minecraft_class = env->GetObjectClass(minecraft_instance);
+    jclass hit_class = names.object_mouse_over_sig ? names.find_class(env, jni_util::strip_sig(names.object_mouse_over_sig).c_str()) : nullptr;
+    jclass enum_class = env->FindClass("java/lang/Enum");
+    mouse_over_fid = jni_util::field_id(env, minecraft_class, names.object_mouse_over_field, names.object_mouse_over_sig);
+    hit_type_fid = jni_util::field_id(env, hit_class, names.hit_type_field, names.hit_type_sig);
+    ordinal_mid = jni_util::method_id(env, enum_class, "ordinal", "()I");
+    hit_resolved = true;
+    jni_util::drop(env, {enum_class, hit_class, minecraft_class});
+}
+
+jobject Game::mouse_over(JNIEnv* env) {
+    if(!hit_resolved) {
+        resolve_hit(env);
+    }
+
+    return read_object(env, minecraft_instance, mouse_over_fid);
+}
+
+Hit Game::hit_of(JNIEnv* env, jobject mouse_over) {
+    jobject hit_type = mouse_over && hit_type_fid && ordinal_mid ? env->GetObjectField(mouse_over, hit_type_fid) : nullptr;
+    jint kind = hit_type ? env->CallIntMethod(hit_type, ordinal_mid) : -1;
+    jni_util::drop(env, {hit_type});
+
+    if(jni_util::clear(env) || kind < 0 || kind > 2) {
+        return Hit::Unknown;
+    }
+
+    return static_cast<Hit>(kind);
+}
+
 void chat::queue(const std::string& message) {
     std::lock_guard<std::mutex> lock(chat_mutex);
     pending_chat.push_back(message);
