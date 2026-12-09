@@ -63,8 +63,10 @@ set(CLIENT_SOURCES
     modules/movement/sprint.cpp
     modules/utility/auto_tool.cpp
     modules/utility/fast_place.cpp
+    modules/utility/item_use_fix.cpp
     modules/utility/mouse_delay_fix.cpp
     modules/utility/no_hit_delay.cpp
+    modules/utility/timer.cpp
     modules/visuals/anti_debuff.cpp
     modules/visuals/freelook.cpp
     modules/visuals/gui.cpp

@@ -58,4 +58,6 @@ template<typename Visit> void walk_hierarchy(JNIEnv* env, jclass start, Visit vi
         }
     }
 }
+
+std::vector<std::string> class_chain(JNIEnv* env, jclass cls);
 }

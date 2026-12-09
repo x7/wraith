@@ -1,11 +1,13 @@
 #include "../module.h"
 #include "../../core/log.h"
+#include "../../input/input.h"
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -26,7 +28,7 @@ Module create() {
     module.name = "Velocity";
     module.category = "Combat";
     module.description = "Reduces or reverses the knockback you take";
-    module.settings.push_back(make_mode("Mode", {"Regular", "Reverse"}));
+    module.settings.push_back(make_mode("Mode", {"Regular", "Reverse", "Jump Reset"}));
     module.settings.push_back(percent(make_slider("Horizontal", 90.0f, 0.0f, 100.0f), 0));
     module.settings.push_back(percent(make_slider("Vertical", 100.0f, 0.0f, 100.0f), 0));
     module.settings.push_back(percent(make_slider("Chance", 100.0f, 0.0f, 100.0f), -1));
@@ -40,7 +42,8 @@ RegisterModule registration(create);
 
 enum class VelocityMode {
     Regular,
-    Reverse
+    Reverse,
+    JumpReset
 };
 
 enum class State {
@@ -49,6 +52,8 @@ enum class State {
     Unavailable
 };
 
+
+constexpr auto kJumpHold = std::chrono::milliseconds(100);
 
 State state = State::Unknown;
 jvmtiEnv* patcher = nullptr;
@@ -60,6 +65,10 @@ jfieldID player_fid = nullptr;
 jfieldID chance_fid = nullptr;
 jfieldID horizontal_fid = nullptr;
 jfieldID vertical_fid = nullptr;
+int prev_hurt = 0;
+bool was_grounded = false;
+bool jumping = false;
+std::chrono::steady_clock::time_point jump_end;
 
 bool shaped_like_set_velocity(const jni_util::MethodInfo& method) {
     unsigned char* code = nullptr;
@@ -253,24 +262,85 @@ bool ready(JNIEnv* env, jobject player) {
     return ok;
 }
 
-void update(JNIEnv* env, Module& module, bool) {
-    jobject player = module.enabled ? Game::instance().local_player(env) : nullptr;
+void release_jump(JNIEnv* env) {
+    if(!jumping) {
+        return;
+    }
+
+    jumping = false;
+    Input& input = Input::instance();
+    jobject key = input.keybind("key.jump");
+
+    if(key) {
+        input.set_keybind_down(env, key, input.keybind_held(env, key));
+    }
+}
+
+bool fresh_hit(JNIEnv* env, jobject player) {
+    int hurt = player::hurt_time(env, player);
+    bool hit = hurt > prev_hurt && hurt >= 9;
+    prev_hurt = hurt;
+
+    return hit;
+}
+
+void jump_reset(JNIEnv* env, jobject player, float chance, bool playing) {
+    jobject key = Input::instance().keybind("key.jump");
+    bool hit = fresh_hit(env, player);
+    bool grounded = player::on_ground(env, player);
+    bool standing = grounded && was_grounded;
+    auto now = std::chrono::steady_clock::now();
+    was_grounded = grounded;
+
+    if(key && hit && standing && playing && !jumping && random_between(0.0f, 100.0f) < chance) {
+        jumping = true;
+        jump_end = now + kJumpHold;
+    }
+
+    if(!jumping) {
+        return;
+    }
+
+    if(!grounded || now >= jump_end) {
+        release_jump(env);
+
+        return;
+    }
+
+    Input::instance().set_keybind_down(env, key, true);
+}
+
+void push_knockback(JNIEnv* env, Module& module, jobject player, float chance) {
     bool on = player && ready(env, player);
 
     if(!helper) {
-        jni_util::drop(env, {player});
-
         return;
     }
 
     bool reverse = static_cast<VelocityMode>(module.setting("Mode")->mode_index) == VelocityMode::Reverse;
     double horizontal = reverse ? -1.0 : module.setting("Horizontal")->float_val / 100.0;
     double vertical = reverse ? 1.0 : module.setting("Vertical")->float_val / 100.0;
-    bool sprint_ok = !module.setting("Only While Sprinting")->bool_val || (player && player::sprinting(env, player));
     env->SetStaticObjectField(helper, player_fid, on ? player : nullptr);
-    env->SetStaticDoubleField(helper, chance_fid, on && sprint_ok ? module.setting("Chance")->float_val / 100.0 : 0.0);
+    env->SetStaticDoubleField(helper, chance_fid, on ? chance / 100.0 : 0.0);
     env->SetStaticDoubleField(helper, horizontal_fid, horizontal);
     env->SetStaticDoubleField(helper, vertical_fid, vertical);
+}
+
+void update(JNIEnv* env, Module& module, bool playing) {
+    jobject player = module.enabled ? Game::instance().local_player(env) : nullptr;
+    bool jump_mode = player && static_cast<VelocityMode>(module.setting("Mode")->mode_index) == VelocityMode::JumpReset;
+    bool sprint_ok = !module.setting("Only While Sprinting")->bool_val || (player && player::sprinting(env, player));
+    float chance = sprint_ok ? module.setting("Chance")->float_val : 0.0f;
+
+    if(jump_mode) {
+        jump_reset(env, player, chance, playing);
+    }
+
+    if(!jump_mode) {
+        release_jump(env);
+    }
+
+    push_knockback(env, module, player, jump_mode ? 0.0f : chance);
     jni_util::drop(env, {player});
 }
 }

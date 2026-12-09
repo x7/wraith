@@ -74,6 +74,10 @@ struct Found {
 bool flags_resolved = false;
 jmethodID flag_getters[FlagCount] = {};
 
+bool state_resolved = false;
+jfieldID on_ground_fid = nullptr;
+jfieldID hurt_time_fid = nullptr;
+
 bool inventory_resolved = false;
 jfieldID inventory_fid = nullptr;
 jfieldID main_fid = nullptr;
@@ -185,6 +189,15 @@ bool flag(JNIEnv* env, jobject player, Flag index) {
     jboolean on = flag_getters[index] ? env->CallBooleanMethod(player, flag_getters[index]) : JNI_FALSE;
 
     return !jni_util::clear(env) && on;
+}
+
+void resolve_state(JNIEnv* env, jobject player) {
+    state_resolved = true;
+    McNames& names = McNames::instance();
+    jclass cls = env->GetObjectClass(player);
+    on_ground_fid = jni_util::field_id(env, cls, names.on_ground_field, "Z");
+    hurt_time_fid = jni_util::field_id(env, cls, names.hurt_time_field, "I");
+    env->DeleteLocalRef(cls);
 }
 
 jni_util::FieldInfo array_of_length(JNIEnv* env, jobject object, int length) {
@@ -338,6 +351,22 @@ bool sprinting(JNIEnv* env, jobject player) {
 
 bool sneaking(JNIEnv* env, jobject player) {
     return flag(env, player, Sneaking);
+}
+
+bool on_ground(JNIEnv* env, jobject player) {
+    if(!state_resolved) {
+        resolve_state(env, player);
+    }
+
+    return on_ground_fid && env->GetBooleanField(player, on_ground_fid);
+}
+
+int hurt_time(JNIEnv* env, jobject player) {
+    if(!state_resolved) {
+        resolve_state(env, player);
+    }
+
+    return hurt_time_fid ? env->GetIntField(player, hurt_time_fid) : 0;
 }
 
 int held_slot(JNIEnv* env, jobject player) {

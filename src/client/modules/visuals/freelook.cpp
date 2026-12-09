@@ -215,11 +215,7 @@ bool learn_rotations(const std::vector<class_patch::Instruction>& code, const st
 
 void learn_player_chain(JNIEnv* env, jobject player) {
     jclass cls = env->GetObjectClass(player);
-    jni_util::walk_hierarchy(env, cls, [&](jclass current) {
-        player_chain.push_back(jni_util::class_name(patcher, current));
-
-        return false;
-    });
+    player_chain = jni_util::class_chain(env, cls);
     env->DeleteLocalRef(cls);
 }
 

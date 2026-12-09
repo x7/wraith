@@ -182,6 +182,17 @@ bool one_object_param(const std::string& sig) {
     return sig.rfind("(L", 0) == 0 && sig.find(';') + 1 == sig.find(')');
 }
 
+std::vector<std::string> class_chain(JNIEnv* env, jclass cls) {
+    std::vector<std::string> chain;
+    walk_hierarchy(env, cls, [&](jclass current) {
+        chain.push_back(class_name(jvmti(env), current));
+
+        return false;
+    });
+
+    return chain;
+}
+
 jclass load_class(JNIEnv* env, jclass owner, const std::string& name) {
     jclass class_class = env->FindClass("java/lang/Class");
     jmethodID for_name = env->GetStaticMethodID(class_class, "forName", "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
