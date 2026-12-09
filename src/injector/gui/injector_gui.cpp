@@ -81,6 +81,7 @@ struct ClientInfo {
 const ClientInfo kClients[] = {
     {"Lunar", "Lunar Client", icon_lunar},
     {"Badlion", "Badlion Client", icon_badlion},
+    {"CheatBreaker", "CheatBreaker", icon_cheatbreaker},
     {"OneClient", "OneClient", icon_oneclient},
     {"LabyMod", "LabyMod", icon_labymod},
     {"Forge", "Forge", icon_forge},

@@ -13,9 +13,9 @@ namespace wraith {
 namespace {
 using GetCreatedJavaVMs = jint (*)(JavaVM**, jsize, jsize*);
 
-const char* const kAddChatMessage[] = {"addChatMessage", "func_145747_a", "m_28323918", nullptr};
-const char* const kChatSigs[] = {"(Lnet/minecraft/util/IChatComponent;)V", "(Lnet/minecraft/unmapped/C_95231345;)V", "(Leu;)V", "(Lfj;)V"};
-const char* const kComponentClasses[] = {"net/minecraft/util/ChatComponentText", "net/minecraft/unmapped/C_69136080", "fa"};
+const char* const kAddChatMessage[] = {"addChatMessage", "func_145747_a", "m_28323918", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const char* const kChatSigs[] = {"(Lnet/minecraft/util/IChatComponent;)V", "(Lnet/minecraft/unmapped/C_95231345;)V", "(Leu;)V", "(Lfj;)V", "(LIlIlllIllIIllIIIlllIllIIl;)V", "(LIllIllIlIIllIIlIllIlllIlI;)V"};
+const char* const kComponentClasses[] = {"net/minecraft/util/ChatComponentText", "net/minecraft/unmapped/C_69136080", "fa", "IlllllIIIIIlIIIlllllIlIll", "IllIIlllIIIIlllllIIlllIll"};
 constexpr size_t kChatSigCount = std::size(kChatSigs);
 
 std::mutex chat_mutex;

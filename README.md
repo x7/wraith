@@ -14,9 +14,9 @@ Wraith is a native library that gets loaded into a game that's already running. 
 
 ## Supported clients
 
-| Vanilla | Forge | OneClient | LabyMod | Lunar Client | Badlion Client |
-|:---:|:---:|:---:|:---:|:---:|:---:|
-| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Vanilla | Forge | OneClient | LabyMod | Lunar Client | Badlion Client | CheatBreaker |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 The injector finds running instances by itself and shows which client and version each one is.
 

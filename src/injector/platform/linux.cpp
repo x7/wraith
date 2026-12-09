@@ -26,6 +26,7 @@ struct Launcher {
 };
 
 const std::vector<Launcher> kLaunchers = {
+    {"CheatBreaker", {".cheatbreaker", "CheatBreaker", "cheatbreaker"}},
     {"OneClient", {"OneClient", "oneclient", "Polyfrost", "polyfrost"}},
     {"Badlion", {"Badlion Client/Data/jre", "versions/BLClient", "logs/blclient"}},
     {"Lunar", {"lunarclient", "lunar", "Lunar"}},

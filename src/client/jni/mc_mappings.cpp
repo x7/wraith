@@ -13,24 +13,26 @@ constexpr jint kFinal = 0x0010;
 constexpr jint kNative = 0x0100;
 constexpr jint kAbstract = 0x0400;
 
-const char* const kGetMinecraft[] = {"getMinecraft", "func_71410_x", "m_20213497", nullptr};
-const char* const kTheMinecraft[] = {"theMinecraft", "field_71432_P", "f_33079084", nullptr};
-const char* const kPlayer[] = {"thePlayer", "field_71439_g", "f_87802874", "f_28396371", nullptr};
-const char* const kGameSettings[] = {"gameSettings", "field_71474_y", "f_58088711", "f_72403672", nullptr};
-const char* const kCurrentScreen[] = {"currentScreen", "field_71462_r", "f_70816363", nullptr};
-const char* const kInGameFocus[] = {"inGameHasFocus", "field_71415_G", "f_92501186", nullptr};
-const char* const kDisplayScreen[] = {"displayGuiScreen", "func_147108_a", nullptr};
-const char* const kDrawScreen[] = {"drawScreen", "func_73863_a", nullptr};
-const char* const kPauseGame[] = {"doesGuiPauseGame", "func_73868_f", nullptr};
-const char* const kHandleKeyboard[] = {"handleKeyboardInput", "func_146282_l", nullptr};
-const char* const kHandleInput[] = {"handleInput", "func_146269_k", nullptr};
-const char* const kHandleMouse[] = {"handleMouseInput", "func_146274_d", nullptr};
-const char* const kKeybindDescription[] = {"keyDescription", "field_74515_c", "f_54130288", nullptr};
-const char* const kKeybindPressed[] = {"pressed", "field_74513_e", "f_12238520", nullptr};
-const char* const kSetKeyState[] = {"setKeyBindState", "func_74510_a", "m_57566831", nullptr};
-const char* const kUnpressAllKeys[] = {"unPressAllKeys", "func_74506_a", nullptr};
-const char* const kMoveForward[] = {"moveForward", "field_70701_bs", "f_21699669", nullptr};
-const char* const kMoveStrafing[] = {"moveStrafing", "field_70702_br", "f_33223369", nullptr};
+const char* const kGetMinecraft[] = {"getMinecraft", "func_71410_x", "m_20213497", "IllllIIIIIlIlllllllllIIlI", "IlIIIlllIIIIIlIlllIIIIlII", nullptr};
+const char* const kTheMinecraft[] = {"theMinecraft", "field_71432_P", "f_33079084", "IllIIllllIIIIllllIlllllIl", "IlIIIIIlIlllllllIIlIlIIll", nullptr};
+const char* const kPlayer[] = {"thePlayer", "field_71439_g", "f_87802874", "f_28396371", "IllIIIIIlIllIIlIIlIlllIll", "IlllIIIIllIlIllIIIlIlllll", nullptr};
+const char* const kGameSettings[] = {"gameSettings", "field_71474_y", "f_58088711", "f_72403672", "IlllllIIllIlIIllIlIllIlII", "IlIIIlIIlIlIlIIIllIIIlIII", nullptr};
+const char* const kCurrentScreen[] = {"currentScreen", "field_71462_r", "f_70816363", "IllIlllllIIlllIlllllIlIIl", "IlIllIllIIIlllIIIIlllllII", nullptr};
+const char* const kInGameFocus[] = {"inGameHasFocus", "field_71415_G", "f_92501186", "IlIIIlIIlIlIllllIlIllllIl", "IlIlIllIIlIllIIllIlIIIlIl", nullptr};
+const char* const kDisplayScreen[] = {"displayGuiScreen", "func_147108_a", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const char* const kDrawScreen[] = {"drawScreen", "func_73863_a", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const char* const kPauseGame[] = {"doesGuiPauseGame", "func_73868_f", "IlIIllIIllIlIIIllllIIllIl", "IllllllIlllllllIIlIIIIIII", nullptr};
+const char* const kHandleKeyboard[] = {"handleKeyboardInput", "func_146282_l", "IlllIlIllIlIlIlllIIlIlIlI", "IlIIlIlIllllIIIIIllIIIllI", nullptr};
+const char* const kHandleInput[] = {"handleInput", "func_146269_k", "IlIllIIllllIlIllIIlIIllll", "IlIIllllIlIlIIlIlllIIllII", nullptr};
+const char* const kHandleMouse[] = {"handleMouseInput", "func_146274_d", "IlIlIIIIIlIIlIlllIlIIIIlI", "IlIlIlIIlIIIlllIlllllIlII", nullptr};
+const char* const kKeybindDescription[] = {"keyDescription", "field_74515_c", "f_54130288", "IlIlIIlIlIlIlIlIlIIIIlIIl", "IlllIIIlIIIlIlIIlIIIlIllI", nullptr};
+const char* const kKeybindPressed[] = {"pressed", "field_74513_e", "f_12238520", "IllIIIlIIlIIlIlIIlllIIllI", "IlIlIlIIlIIIlllIlllllIlII", nullptr};
+const char* const kSetKeyState[] = {"setKeyBindState", "func_74510_a", "m_57566831", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const char* const kUnpressAllKeys[] = {"unPressAllKeys", "func_74506_a", "IlIIllIIllIlIIIllllIIllIl", "IlllIlIIIlIIIlllIIllIIlIl", nullptr};
+const char* const kMoveForward[] = {"moveForward", "field_70701_bs", "f_21699669", "IllllIlIIlIIIlllIIlIIllII", "IlIllIIIIllIllIIIIIlIlIll", nullptr};
+const char* const kInputForward[] = {"moveForward", "field_78900_b", "f_81168741", "IllIIllllIIIIllllIlllllIl", "IlIlIIIIllIIIIIlIlIllIllI", nullptr};
+const char* const kInputStrafe[] = {"moveStrafe", "field_78902_a", "f_54482307", "IlIIlllIIllIlIIIlIIIlIIlI", "IlIIlIIlIIIIIllllIIIIIIII", nullptr};
+const char* const kMoveStrafing[] = {"moveStrafing", "field_70702_br", "f_33223369", "IllllIlIllllIIlIIIIIIllII", "IlIIIllllIllIIIlIlIIIIlIl", nullptr};
 
 struct ScreenMethods {
     std::string draw;
@@ -554,11 +556,13 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
                 continue;
             }
 
+            std::string strafe = first_named(floats, kInputStrafe);
+            std::string forward = first_named(floats, kInputForward);
             movement_input_class = store(ju::strip_sig(member.sig.c_str()));
             movement_input_field = store(member.name);
             movement_input_sig = store(member.sig);
-            input_strafe_field = store(floats[0]);
-            input_forward_field = store(floats[1]);
+            input_strafe_field = store(strafe.empty() ? floats[0] : strafe);
+            input_forward_field = store(forward.empty() ? floats[1] : forward);
 
             return true;
         }
