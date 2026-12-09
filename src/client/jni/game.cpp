@@ -13,8 +13,16 @@ namespace wraith {
 namespace {
 using GetCreatedJavaVMs = jint (*)(JavaVM**, jsize, jsize*);
 
-const char* const kAddChatMessage[] = {
-    "addChatMessage", "func_145747_a", "m_28323918", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
+const Names kAddChatMessage = {
+    .mcp = "addChatMessage",
+    .srg = "func_145747_a",
+    .oneclient = "m_28323918",
+    .cheatbreaker_1_7_10 = "IllIIIlIIlIIlIlIIlllIIllI",
+    .cheatbreaker_1_8_9 = "IllIIIllIIlIIIIIllllIIlII",
+    .vanilla_1_7_10 = "a",
+    .vanilla_1_8_9 = "a",
+};
+
 const char* const kChatSigs[] = {"(Lnet/minecraft/util/IChatComponent;)V", "(Lnet/minecraft/unmapped/C_95231345;)V", "(Leu;)V", "(Lfj;)V",
     "(LIlIlllIllIIllIIIlllIllIIl;)V", "(LIllIllIlIIllIIlIllIlllIlI;)V"};
 const char* const kComponentClasses[] = {"net/minecraft/util/ChatComponentText", "net/minecraft/unmapped/C_69136080", "fa",
@@ -43,10 +51,10 @@ jmethodID string_ctor(JNIEnv* env, jclass cls, jclass param_class) {
 void resolve_chat(JNIEnv* env, jobject player) {
     chat_resolved = true;
     jclass player_class = env->GetObjectClass(player);
-    std::vector<const char*> names = jni_util::candidate_names(kAddChatMessage);
+    std::vector<const char*> names = name_candidates(kAddChatMessage);
     const char* add_chat_sig = nullptr;
 
-    for(size_t i = 0; !add_chat && i < (names.size() - 1) * kChatSigCount; i++) {
+    for(size_t i = 0; !add_chat && i < names.size() * kChatSigCount; i++) {
         add_chat_sig = kChatSigs[i % kChatSigCount];
         add_chat = jni_util::method_id(env, player_class, names[i / kChatSigCount], add_chat_sig);
     }

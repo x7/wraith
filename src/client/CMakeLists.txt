@@ -53,6 +53,7 @@ set(CLIENT_SOURCES
     modules/movement/no_jump_delay.cpp
     modules/movement/null_move.cpp
     modules/movement/sprint.cpp
+    modules/visuals/anti_debuff.cpp
     modules/visuals/gui.cpp
     modules/visuals/module_list.cpp
     modules/visuals/no_hurt_cam.cpp

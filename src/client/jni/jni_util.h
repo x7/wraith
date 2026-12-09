@@ -32,7 +32,6 @@ void drop(JNIEnv* env, std::initializer_list<jobject> refs);
 
 std::vector<FieldInfo> fields_of(jvmtiEnv* jvmti, jclass cls, bool instance_only = true);
 std::vector<MethodInfo> methods_of(jvmtiEnv* jvmti, jclass cls);
-std::vector<const char*> candidate_names(const char* const* names);
 
 jfieldID field_id(JNIEnv* env, jclass cls, const char* name, const char* sig);
 jmethodID method_id(JNIEnv* env, jclass cls, const char* name, const char* sig);

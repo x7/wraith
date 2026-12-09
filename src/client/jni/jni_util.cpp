@@ -1,11 +1,4 @@
 #include "jni_util.h"
-#include "mc_mappings.h"
-#include "../core/log.h"
-
-#include <algorithm>
-#include <cstring>
-
-#include "obf_srg_names.inc"
 
 namespace wraith::jni_util {
 namespace {
@@ -117,40 +110,6 @@ std::vector<MethodInfo> methods_of(jvmtiEnv* jvmti, jclass cls) {
     jfree(jvmti, ids);
 
     return methods;
-}
-
-std::vector<const char*> candidate_names(const char* const* names) {
-    static const obf_tables::Build* build = nullptr;
-    const char* minecraft = McNames::instance().minecraft_class;
-
-    for(const auto& candidate : obf_tables::kBuilds) {
-        if(!build && minecraft && std::strcmp(candidate.minecraft, minecraft) == 0) {
-            build = &candidate;
-            wraith_log << "[Wraith] Name tables: " << candidate.version << std::endl;
-        }
-    }
-
-    const obf_tables::Member* first = build ? build->members : nullptr;
-    const obf_tables::Member* last = build ? build->members + build->member_count : nullptr;
-    std::vector<const char*> candidates;
-
-    for(int i = 0; names[i]; i++) {
-        auto member = std::find_if(first, last, [&](const obf_tables::Member& entry) {
-            return std::strcmp(entry.srg, names[i]) == 0;
-        });
-
-        if(member != last) {
-            candidates.push_back(member->name);
-        }
-    }
-
-    for(int i = 0; names[i]; i++) {
-        candidates.push_back(names[i]);
-    }
-
-    candidates.push_back(nullptr);
-
-    return candidates;
 }
 
 jfieldID field_id(JNIEnv* env, jclass cls, const char* name, const char* sig) {

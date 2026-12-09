@@ -5,6 +5,7 @@
 #include "modules/module.h"
 
 #include <atomic>
+#include <chrono>
 #include <unistd.h>
 #include <thread>
 
@@ -75,7 +76,10 @@ extern "C" void wraith_init() {
 
 #ifndef __APPLE__
 __attribute__((constructor)) static void on_library_loaded() {
-    wraith_init();
+    std::thread([]() {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        wraith_init();
+    }).detach();
 }
 
 #endif

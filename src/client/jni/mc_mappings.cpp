@@ -2,6 +2,7 @@
 #include "../core/log.h"
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 
 namespace wraith {
@@ -13,63 +14,324 @@ constexpr jint kFinal = 0x0010;
 constexpr jint kNative = 0x0100;
 constexpr jint kAbstract = 0x0400;
 
-const char* const kGetMinecraft[] = {
-    "getMinecraft", "func_71410_x", "m_20213497", "IllllIIIIIlIlllllllllIIlI", "IlIIIlllIIIIIlIlllIIIIlII", nullptr};
-const char* const kTheMinecraft[] = {
-    "theMinecraft", "field_71432_P", "f_33079084", "IllIIllllIIIIllllIlllllIl", "IlIIIIIlIlllllllIIlIlIIll", nullptr};
-const char* const kPlayer[] = {
-    "thePlayer", "field_71439_g", "f_87802874", "f_28396371", "IllIIIIIlIllIIlIIlIlllIll", "IlllIIIIllIlIllIIIlIlllll", nullptr};
-const char* const kGameSettings[] = {
-    "gameSettings", "field_71474_y", "f_58088711", "f_72403672", "IlllllIIllIlIIllIlIllIlII", "IlIIIlIIlIlIlIIIllIIIlIII", nullptr};
-const char* const kCurrentScreen[] = {
-    "currentScreen", "field_71462_r", "f_70816363", "IllIlllllIIlllIlllllIlIIl", "IlIllIllIIIlllIIIIlllllII", nullptr};
-const char* const kInGameFocus[] = {
-    "inGameHasFocus", "field_71415_G", "f_92501186", "IlIIIlIIlIlIllllIlIllllIl", "IlIlIllIIlIllIIllIlIIIlIl", nullptr};
-const char* const kDisplayScreen[] = {
-    "displayGuiScreen", "func_147108_a", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
-const char* const kDrawScreen[] = {"drawScreen", "func_73863_a", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
-const char* const kPauseGame[] = {"doesGuiPauseGame", "func_73868_f", "IlIIllIIllIlIIIllllIIllIl", "IllllllIlllllllIIlIIIIIII", nullptr};
-const char* const kHandleKeyboard[] = {
-    "handleKeyboardInput", "func_146282_l", "IlllIlIllIlIlIlllIIlIlIlI", "IlIIlIlIllllIIIIIllIIIllI", nullptr};
-const char* const kHandleInput[] = {"handleInput", "func_146269_k", "IlIllIIllllIlIllIIlIIllll", "IlIIllllIlIlIIlIlllIIllII", nullptr};
-const char* const kHandleMouse[] = {"handleMouseInput", "func_146274_d", "IlIlIIIIIlIIlIlllIlIIIIlI", "IlIlIlIIlIIIlllIlllllIlII", nullptr};
-const char* const kKeybindDescription[] = {
-    "keyDescription", "field_74515_c", "f_54130288", "IlIlIIlIlIlIlIlIlIIIIlIIl", "IlllIIIlIIIlIlIIlIIIlIllI", nullptr};
-const char* const kKeybindPressed[] = {
-    "pressed", "field_74513_e", "f_12238520", "IllIIIlIIlIIlIlIIlllIIllI", "IlIlIlIIlIIIlllIlllllIlII", nullptr};
-const char* const kSetKeyState[] = {
-    "setKeyBindState", "func_74510_a", "m_57566831", "IllIIIlIIlIIlIlIIlllIIllI", "IllIIIllIIlIIIIIllllIIlII", nullptr};
-const char* const kUnpressAllKeys[] = {"unPressAllKeys", "func_74506_a", "IlIIllIIllIlIIIllllIIllIl", "IlllIlIIIlIIIlllIIllIIlIl", nullptr};
-const char* const kMoveForward[] = {
-    "moveForward", "field_70701_bs", "f_21699669", "IllllIlIIlIIIlllIIlIIllII", "IlIllIIIIllIllIIIIIlIlIll", nullptr};
-const char* const kInputForward[] = {
-    "moveForward", "field_78900_b", "f_81168741", "IllIIllllIIIIllllIlllllIl", "IlIlIIIIllIIIIIlIlIllIllI", nullptr};
-const char* const kInputStrafe[] = {
-    "moveStrafe", "field_78902_a", "f_54482307", "IlIIlllIIllIlIIIlIIIlIIlI", "IlIIlIIlIIIIIllllIIIIIIII", nullptr};
-const char* const kKeybindCode[] = {
-    "keyCode", "field_74512_d", "f_57264828", "IlIlIIIlIllllIlIlIIlIIlIl", "IllIIIIIlIlIIllIIllIllIIl", "field_1664", nullptr};
-const char* const kPressTime[] = {
-    "pressTime", "field_151474_i", "f_40334952", "IlIlIIIIIlIIlIlllIlIIIIlI", "IlIlllIlIlIllllIIlIIIllIl", "field_1662", nullptr};
-const char* const kOnTick[] = {
-    "onTick", "func_74507_a", "m_48437315", "IlIIIIIllllIllIIIlIllIIII", "IlIIlllllllllIlIlIlIIIlII", "method_1427", nullptr};
-const char* const kLeftClickCounter[] = {
-    "leftClickCounter", "field_71429_W", "f_12143847", "IllIIIlIIlIIlIlIIlllIIllI", "IllIllIllIIIlIIIlIIIlIlll", "field_1729", nullptr};
-const char* const kRightClickDelay[] = {
-    "rightClickDelayTimer", "field_71467_ac", "f_98934656", "IlIllIIIIlIlllIIllllIIlll", "IlIIlIIlIIIIIllllIIIIIIII", "field_1755", nullptr};
-const char* const kObjectMouseOver[] = {
-    "objectMouseOver", "field_71476_x", "f_81460813", "IlIllIlIIlIllIIIIlIIIlllI", "IlllIlllIlIlIlllIIIIlIIlI", "field_1765", nullptr};
-const char* const kMotionX[] = {
-    "motionX", "field_70159_w", "f_24826402", "IlIlIlIlIlllIIIlIIllIIIlI", "IllllIIIlIIlIllIlIIIIlIlI", "field_3940", nullptr};
-const char* const kMotionZ[] = {
-    "motionZ", "field_70179_y", "f_21201587", "IllIlIIIIllllIIllIIIlIIII", "IllIllIIlIllIIllIIlllIIII", "field_3942", nullptr};
-const char* const kOnGround[] = {
-    "onGround", "field_70122_E", "f_47825615", "IlIIIIlIIIllIlIlIllIlIIIl", "IlllIllIIIllIllIlllIIIIll", nullptr};
-const char* const kHurtTime[] = {
-    "hurtTime", "field_70737_aN", "f_51635995", "IllIllIllIIIIIlIIlIlIIllI", "IllIlIIlIIllllllIIlIllIII", nullptr};
-const char* const kJumpTicks[] = {
-    "jumpTicks", "field_70773_bE", "f_72766308", "IllIIlIIIIIlIIlIIIIllIIII", "IllIlIIIIllllIIIllIIIlIIl", nullptr};
-const char* const kMoveStrafing[] = {
-    "moveStrafing", "field_70702_br", "f_33223369", "IllllIlIllllIIlIIIIIIllII", "IlIIIllllIllIIIlIlIIIIlIl", nullptr};
+const Names kGetMinecraft = {
+    .mcp = "getMinecraft",
+    .srg = "func_71410_x",
+    .oneclient = "m_20213497",
+    .cheatbreaker_1_7_10 = "IllllIIIIIlIlllllllllIIlI",
+    .cheatbreaker_1_8_9 = "IlIIIlllIIIIIlIlllIIIIlII",
+    .vanilla_1_7_10 = "B",
+    .vanilla_1_8_9 = "A",
+};
+
+const Names kTheMinecraft = {
+    .mcp = "theMinecraft",
+    .srg = "field_71432_P",
+    .oneclient = "f_33079084",
+    .cheatbreaker_1_7_10 = "IllIIllllIIIIllllIlllllIl",
+    .cheatbreaker_1_8_9 = "IlIIIIIlIlllllllIIlIlIIll",
+    .vanilla_1_7_10 = "M",
+    .vanilla_1_8_9 = "S",
+};
+
+const Names kPlayer = {
+    .mcp = "thePlayer",
+    .srg = "field_71439_g",
+    .oneclient = "f_28396371",
+    .cheatbreaker_1_7_10 = "IllIIIIIlIllIIlIIlIlllIll",
+    .cheatbreaker_1_8_9 = "IlllIIIIllIlIllIIIlIlllll",
+    .vanilla_1_7_10 = "h",
+    .vanilla_1_8_9 = "h",
+};
+
+const Names kGameSettings = {
+    .mcp = "gameSettings",
+    .srg = "field_71474_y",
+    .oneclient = "f_58088711",
+    .cheatbreaker_1_7_10 = "IlllllIIllIlIIllIlIllIlII",
+    .cheatbreaker_1_8_9 = "IlIIIlIIlIlIlIIIllIIIlIII",
+    .vanilla_1_7_10 = "u",
+    .vanilla_1_8_9 = "t",
+};
+
+const Names kCurrentScreen = {
+    .mcp = "currentScreen",
+    .srg = "field_71462_r",
+    .oneclient = "f_70816363",
+    .cheatbreaker_1_7_10 = "IllIlllllIIlllIlllllIlIIl",
+    .cheatbreaker_1_8_9 = "IlIllIllIIIlllIIIIlllllII",
+    .vanilla_1_7_10 = "n",
+    .vanilla_1_8_9 = "m",
+};
+
+const Names kInGameFocus = {
+    .mcp = "inGameHasFocus",
+    .srg = "field_71415_G",
+    .oneclient = "f_92501186",
+    .cheatbreaker_1_7_10 = "IlIIIlIIlIlIllllIlIllllIl",
+    .cheatbreaker_1_8_9 = "IlIlIllIIlIllIIllIlIIIlIl",
+    .vanilla_1_7_10 = "x",
+    .vanilla_1_8_9 = "w",
+};
+
+const Names kDisplayScreen = {
+    .mcp = "displayGuiScreen",
+    .srg = "func_147108_a",
+    .cheatbreaker_1_7_10 = "IllIIIlIIlIIlIlIIlllIIllI",
+    .cheatbreaker_1_8_9 = "IllIIIllIIlIIIIIllllIIlII",
+    .vanilla_1_7_10 = "a",
+    .vanilla_1_8_9 = "a",
+};
+
+const Names kDrawScreen = {
+    .mcp = "drawScreen",
+    .srg = "func_73863_a",
+    .cheatbreaker_1_7_10 = "IllIIIlIIlIIlIlIIlllIIllI",
+    .cheatbreaker_1_8_9 = "IllIIIllIIlIIIIIllllIIlII",
+    .vanilla_1_7_10 = "a",
+    .vanilla_1_8_9 = "a",
+};
+
+const Names kPauseGame = {
+    .mcp = "doesGuiPauseGame",
+    .srg = "func_73868_f",
+    .cheatbreaker_1_7_10 = "IlIIllIIllIlIIIllllIIllIl",
+    .cheatbreaker_1_8_9 = "IllllllIlllllllIIlIIIIIII",
+    .vanilla_1_7_10 = "d",
+    .vanilla_1_8_9 = "d",
+};
+
+const Names kHandleKeyboard = {
+    .mcp = "handleKeyboardInput",
+    .srg = "func_146282_l",
+    .cheatbreaker_1_7_10 = "IlllIlIllIlIlIlllIIlIlIlI",
+    .cheatbreaker_1_8_9 = "IlIIlIlIllllIIIIIllIIIllI",
+    .vanilla_1_7_10 = "l",
+    .vanilla_1_8_9 = "l",
+};
+
+const Names kHandleInput = {
+    .mcp = "handleInput",
+    .srg = "func_146269_k",
+    .cheatbreaker_1_7_10 = "IlIllIIllllIlIllIIlIIllll",
+    .cheatbreaker_1_8_9 = "IlIIllllIlIlIIlIlllIIllII",
+    .vanilla_1_7_10 = "p",
+    .vanilla_1_8_9 = "p",
+};
+
+const Names kHandleMouse = {
+    .mcp = "handleMouseInput",
+    .srg = "func_146274_d",
+    .cheatbreaker_1_7_10 = "IlIlIIIIIlIIlIlllIlIIIIlI",
+    .cheatbreaker_1_8_9 = "IlIlIlIIlIIIlllIlllllIlII",
+    .vanilla_1_7_10 = "k",
+    .vanilla_1_8_9 = "k",
+};
+
+const Names kKeybindDescription = {
+    .mcp = "keyDescription",
+    .srg = "field_74515_c",
+    .oneclient = "f_54130288",
+    .cheatbreaker_1_7_10 = "IlIlIIlIlIlIlIlIlIIIIlIIl",
+    .cheatbreaker_1_8_9 = "IlllIIIlIIIlIlIIlIIIlIllI",
+    .vanilla_1_7_10 = "d",
+    .vanilla_1_8_9 = "d",
+};
+
+const Names kKeybindPressed = {
+    .mcp = "pressed",
+    .srg = "field_74513_e",
+    .oneclient = "f_12238520",
+    .cheatbreaker_1_7_10 = "IllIIIlIIlIIlIlIIlllIIllI",
+    .cheatbreaker_1_8_9 = "IlIlIlIIlIIIlllIlllllIlII",
+    .vanilla_1_7_10 = "h",
+    .vanilla_1_8_9 = "h",
+};
+
+const Names kSetKeyState = {
+    .mcp = "setKeyBindState",
+    .srg = "func_74510_a",
+    .oneclient = "m_57566831",
+    .cheatbreaker_1_7_10 = "IllIIIlIIlIIlIlIIlllIIllI",
+    .cheatbreaker_1_8_9 = "IllIIIllIIlIIIIIllllIIlII",
+    .vanilla_1_7_10 = "a",
+    .vanilla_1_8_9 = "a",
+};
+
+const Names kUnpressAllKeys = {
+    .mcp = "unPressAllKeys",
+    .srg = "func_74506_a",
+    .cheatbreaker_1_7_10 = "IlIIllIIllIlIIIllllIIllIl",
+    .cheatbreaker_1_8_9 = "IlllIlIIIlIIIlllIIllIIlIl",
+    .vanilla_1_7_10 = "a",
+    .vanilla_1_8_9 = "a",
+};
+
+const Names kMoveForward = {
+    .mcp = "moveForward",
+    .srg = "field_70701_bs",
+    .oneclient = "f_21699669",
+    .cheatbreaker_1_7_10 = "IllllIlIIlIIIlllIIlIIllII",
+    .cheatbreaker_1_8_9 = "IlIllIIIIllIllIIIIIlIlIll",
+    .vanilla_1_7_10 = "be",
+    .vanilla_1_8_9 = "ba",
+};
+
+const Names kInputForward = {
+    .mcp = "moveForward",
+    .srg = "field_78900_b",
+    .oneclient = "f_81168741",
+    .cheatbreaker_1_7_10 = "IllIIllllIIIIllllIlllllIl",
+    .cheatbreaker_1_8_9 = "IlIlIIIIllIIIIIlIlIllIllI",
+};
+
+const Names kInputStrafe = {
+    .mcp = "moveStrafe",
+    .srg = "field_78902_a",
+    .oneclient = "f_54482307",
+    .cheatbreaker_1_7_10 = "IlIIlllIIllIlIIIlIIIlIIlI",
+    .cheatbreaker_1_8_9 = "IlIIlIIlIIIIIllllIIIIIIII",
+};
+
+const Names kKeybindCode = {
+    .mcp = "keyCode",
+    .srg = "field_74512_d",
+    .oneclient = "f_57264828",
+    .cheatbreaker_1_7_10 = "IlIlIIIlIllllIlIlIIlIIlIl",
+    .cheatbreaker_1_8_9 = "IllIIIIIlIlIIllIIllIllIIl",
+    .laby_1_7_10 = "field_1664",
+    .vanilla_1_7_10 = "g",
+    .vanilla_1_8_9 = "g",
+};
+
+const Names kPressTime = {
+    .mcp = "pressTime",
+    .srg = "field_151474_i",
+    .oneclient = "f_40334952",
+    .cheatbreaker_1_7_10 = "IlIlIIIIIlIIlIlllIlIIIIlI",
+    .cheatbreaker_1_8_9 = "IlIlllIlIlIllllIIlIIIllIl",
+    .laby_1_7_10 = "field_1662",
+    .vanilla_1_7_10 = "i",
+    .vanilla_1_8_9 = "i",
+};
+
+const Names kOnTick = {
+    .mcp = "onTick",
+    .srg = "func_74507_a",
+    .oneclient = "m_48437315",
+    .cheatbreaker_1_7_10 = "IlIIIIIllllIllIIIlIllIIII",
+    .cheatbreaker_1_8_9 = "IlIIlllllllllIlIlIlIIIlII",
+    .laby_1_7_10 = "method_1427",
+    .vanilla_1_7_10 = "a",
+    .vanilla_1_8_9 = "a",
+};
+
+const Names kLeftClickCounter = {
+    .mcp = "leftClickCounter",
+    .srg = "field_71429_W",
+    .oneclient = "f_12143847",
+    .cheatbreaker_1_7_10 = "IllIIIlIIlIIlIlIIlllIIllI",
+    .cheatbreaker_1_8_9 = "IllIllIllIIIlIIIlIIIlIlll",
+    .laby_1_7_10 = "field_1729",
+    .vanilla_1_7_10 = "U",
+    .vanilla_1_8_9 = "ag",
+};
+
+const Names kRightClickDelay = {
+    .mcp = "rightClickDelayTimer",
+    .srg = "field_71467_ac",
+    .oneclient = "f_98934656",
+    .cheatbreaker_1_7_10 = "IlIllIIIIlIlllIIllllIIlll",
+    .cheatbreaker_1_8_9 = "IlIIlIIlIIIIIllllIIIIIIII",
+    .laby_1_7_10 = "field_1755",
+    .vanilla_1_7_10 = "ad",
+    .vanilla_1_8_9 = "ap",
+};
+
+const Names kObjectMouseOver = {
+    .mcp = "objectMouseOver",
+    .srg = "field_71476_x",
+    .oneclient = "f_81460813",
+    .cheatbreaker_1_7_10 = "IlIllIlIIlIllIIIIlIIIlllI",
+    .cheatbreaker_1_8_9 = "IlllIlllIlIlIlllIIIIlIIlI",
+    .laby_1_7_10 = "field_1765",
+    .vanilla_1_7_10 = "t",
+    .vanilla_1_8_9 = "s",
+};
+
+const Names kMotionX = {
+    .mcp = "motionX",
+    .srg = "field_70159_w",
+    .oneclient = "f_24826402",
+    .cheatbreaker_1_7_10 = "IlIlIlIlIlllIIIlIIllIIIlI",
+    .cheatbreaker_1_8_9 = "IllllIIIlIIlIllIlIIIIlIlI",
+    .laby_1_7_10 = "field_3940",
+    .vanilla_1_7_10 = "v",
+    .vanilla_1_8_9 = "v",
+};
+
+const Names kMotionZ = {
+    .mcp = "motionZ",
+    .srg = "field_70179_y",
+    .oneclient = "f_21201587",
+    .cheatbreaker_1_7_10 = "IllIlIIIIllllIIllIIIlIIII",
+    .cheatbreaker_1_8_9 = "IllIllIIlIllIIllIIlllIIII",
+    .laby_1_7_10 = "field_3942",
+    .vanilla_1_7_10 = "x",
+    .vanilla_1_8_9 = "x",
+};
+
+const Names kOnGround = {
+    .mcp = "onGround",
+    .srg = "field_70122_E",
+    .oneclient = "f_47825615",
+    .cheatbreaker_1_7_10 = "IlIIIIlIIIllIlIlIllIlIIIl",
+    .cheatbreaker_1_8_9 = "IlllIllIIIllIllIlllIIIIll",
+    .vanilla_1_7_10 = "D",
+    .vanilla_1_8_9 = "C",
+};
+
+const Names kHurtTime = {
+    .mcp = "hurtTime",
+    .srg = "field_70737_aN",
+    .oneclient = "f_51635995",
+    .cheatbreaker_1_7_10 = "IllIllIllIIIIIlIIlIlIIllI",
+    .cheatbreaker_1_8_9 = "IllIlIIlIIllllllIIlIllIII",
+    .vanilla_1_7_10 = "ax",
+    .vanilla_1_8_9 = "au",
+};
+
+const Names kJumpTicks = {
+    .mcp = "jumpTicks",
+    .srg = "field_70773_bE",
+    .oneclient = "f_72766308",
+    .cheatbreaker_1_7_10 = "IllIIlIIIIIlIIlIIIIllIIII",
+    .cheatbreaker_1_8_9 = "IllIlIIIIllllIIIllIIIlIIl",
+    .vanilla_1_7_10 = "bq",
+    .vanilla_1_8_9 = "bn",
+};
+
+const Names kActivePotions = {
+    .mcp = "activePotionsMap",
+    .srg = "field_70713_bf",
+    .oneclient = "f_48626175",
+    .cheatbreaker_1_7_10 = "IlIIllIIlIIIIIlIlIIlIIIll",
+    .cheatbreaker_1_8_9 = "IlIIlllIllIIllIllIIIIIllI",
+    .fabric_1_7_10 = "field_6797",
+    .fabric_1_8_9 = "field_11913",
+    .vanilla_1_7_10 = "f",
+    .vanilla_1_8_9 = "g",
+};
+
+const Names kMoveStrafing = {
+    .mcp = "moveStrafing",
+    .srg = "field_70702_br",
+    .oneclient = "f_33223369",
+    .cheatbreaker_1_7_10 = "IllllIlIllllIIlIIIIIIllII",
+    .cheatbreaker_1_8_9 = "IlIIIllllIllIIIlIlIIIIlIl",
+    .vanilla_1_7_10 = "bd",
+    .vanilla_1_8_9 = "aZ",
+};
 
 struct ScreenMethods {
     std::string draw;
@@ -82,20 +344,14 @@ struct ScreenMethods {
     std::string handle_mouse;
 };
 
-bool name_matches(const std::string& name, const char* const* names) {
-    std::vector<const char*> candidates = ju::candidate_names(names);
+bool name_matches(const std::string& name, const Names& names) {
+    std::vector<const char*> candidates = name_candidates(names);
 
-    for(size_t i = 0; candidates[i]; i++) {
-        if(name == candidates[i]) {
-            return true;
-        }
-    }
-
-    return false;
+    return std::find(candidates.begin(), candidates.end(), name) != candidates.end();
 }
 
 template<typename Info>
-std::string pick_member(const std::vector<Info>& members, const char* const* names, const std::string& sig, bool allow_fallback = true) {
+std::string pick_member(const std::vector<Info>& members, const Names& names, const std::string& sig, bool allow_fallback = true) {
     std::string first;
 
     for(const Info& member : members) {
@@ -113,7 +369,7 @@ std::string pick_member(const std::vector<Info>& members, const char* const* nam
     return allow_fallback ? first : "";
 }
 
-template<typename Attempt> void try_fields(const std::vector<ju::FieldInfo>& fields, const char* const* names, Attempt attempt) {
+template<typename Attempt> void try_fields(const std::vector<ju::FieldInfo>& fields, const Names& names, Attempt attempt) {
     for(const ju::FieldInfo& field : fields) {
         if(name_matches(field.name, names) && attempt(field)) {
             return;
@@ -154,7 +410,7 @@ std::vector<std::string> names_with_sig(jvmtiEnv* jvmti, jclass cls, const char*
     return found;
 }
 
-std::string first_named(const std::vector<std::string>& available, const char* const* names) {
+std::string first_named(const std::vector<std::string>& available, const Names& names) {
     for(const std::string& name : available) {
         if(name_matches(name, names)) {
             return name;
@@ -260,6 +516,27 @@ std::vector<std::string> float_fields_of_type(JNIEnv* env, jvmtiEnv* jvmti, cons
 
     return floats;
 }
+}
+
+std::vector<const char*> name_candidates(const Names& names) {
+    const char* minecraft = McNames::instance().minecraft_class;
+    bool on_1_7_10 = minecraft && std::strcmp(minecraft, "bao") == 0;
+    bool on_1_8_9 = minecraft && std::strcmp(minecraft, "ave") == 0;
+    std::vector<const char*> candidates = {
+        names.mcp,
+        names.srg,
+        names.oneclient,
+        names.cheatbreaker_1_7_10,
+        names.cheatbreaker_1_8_9,
+        names.laby_1_7_10,
+        names.fabric_1_7_10,
+        names.fabric_1_8_9,
+        on_1_7_10 ? names.vanilla_1_7_10 : nullptr,
+        on_1_8_9 ? names.vanilla_1_8_9 : nullptr,
+    };
+    candidates.erase(std::remove(candidates.begin(), candidates.end(), nullptr), candidates.end());
+
+    return candidates;
 }
 
 McNames& McNames::instance() {
@@ -627,6 +904,18 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
     on_ground_field = store(pick_member(entity_fields, kOnGround, "Z", false));
     hurt_time_field = store(pick_member(living_fields, kHurtTime, "I", false));
     jump_ticks_field = store(pick_member(living_fields, kJumpTicks, "I", false));
+
+    for(const char* sig : {"Ljava/util/HashMap;", "Ljava/util/Map;"}) {
+        std::string name = pick_member(living_fields, kActivePotions, sig);
+
+        if(name.empty() || (potion_map_field && name_matches(potion_map_field, kActivePotions))) {
+            continue;
+        }
+
+        potion_map_field = store(name);
+        potion_map_sig = sig;
+    }
+
     ju::drop(env, {living_cls, entity_cls, player});
 
     return true;

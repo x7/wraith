@@ -10,6 +10,21 @@
 #include "jni_util.h"
 
 namespace wraith {
+struct Names {
+    const char* mcp = nullptr;
+    const char* srg = nullptr;
+    const char* oneclient = nullptr;
+    const char* cheatbreaker_1_7_10 = nullptr;
+    const char* cheatbreaker_1_8_9 = nullptr;
+    const char* laby_1_7_10 = nullptr;
+    const char* fabric_1_7_10 = nullptr;
+    const char* fabric_1_8_9 = nullptr;
+    const char* vanilla_1_7_10 = nullptr;
+    const char* vanilla_1_8_9 = nullptr;
+};
+
+std::vector<const char*> name_candidates(const Names& names);
+
 struct McNames {
     const char* minecraft_class = nullptr;
     const char* screen_class = nullptr;
@@ -63,6 +78,8 @@ struct McNames {
     const char* on_ground_field = nullptr;
     const char* hurt_time_field = nullptr;
     const char* jump_ticks_field = nullptr;
+    const char* potion_map_field = nullptr;
+    const char* potion_map_sig = nullptr;
 
     const char* living_forward_field = nullptr;
     const char* living_strafe_field = nullptr;
