@@ -1,16 +1,33 @@
+<div align="center">
+
 # Wraith
 
 A lightweight injectable client for Minecraft 1.7.10 and 1.8.9 on Linux.
 
-Wraith is a native library that gets loaded into a running game. It draws its own click GUI on top of the game with ImGui, reads the game through JNI and finds Minecraft's classes at runtime, so it works on the obfuscated vanilla jar without any mods or a custom launcher.
+![Minecraft](https://img.shields.io/badge/minecraft-1.7.10%20%7C%201.8.9-62b47a)
+![Platform](https://img.shields.io/badge/platform-linux-informational)
+![Language](https://img.shields.io/badge/c%2B%2B-17-blue)
 
-## Support
+</div>
 
-| | |
-|---|---|
-| Versions | 1.7.10, 1.8.9 |
-| Clients | Vanilla |
-| Platform | Linux x86_64, X11 |
+Wraith is a native library that gets loaded into a game that's already running. It reads the game through JNI, finds Minecraft's classes at runtime and draws its own click GUI on top with ImGui. Nothing has to be installed into the game, and it doesn't need a mod loader or a custom launcher.
+
+## Supported clients
+
+| Vanilla | Forge | OneClient | LabyMod | Lunar Client | Badlion Client |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+The injector finds running instances by itself and shows which client and version each one is.
+
+## Features
+
+- Click GUI with categories, search and per-module settings (toggles, modes, sliders and ranges)
+- Keybinds for every module, with an optional hold-to-enable mode
+- Profiles you can save, load, bind to a key and switch between in game
+- Notifications when a module turns on or off
+- **Allow Input** mode, so you can keep moving while the GUI is open
+- Unloads cleanly without restarting the game
 
 ## Building
 
@@ -21,10 +38,12 @@ cmake -S . -B build
 cmake --build build
 ```
 
-ImGui is downloaded by CMake on the first build. This gives you two files:
+ImGui is downloaded by CMake on the first build. You end up with:
 
-- `build/src/injector/wraith-injector`
-- `build/src/client/libwraith-client.so`
+| File | What it is |
+|---|---|
+| `build/src/injector/wraith-injector` | The injector |
+| `build/src/client/libwraith-client.so` | The client library |
 
 If CMake can't find the JNI headers, set `JAVA_HOME` to your JDK.
 
@@ -36,30 +55,33 @@ Start Minecraft, then run the injector:
 ./build/src/injector/wraith-injector
 ```
 
-Pick the game from the list and press **Inject**. To skip the window, pass the PID:
+Pick your game from the list and press **Inject**. To skip the window, pass the PID:
 
 ```bash
 ./build/src/injector/wraith-injector --pid <pid>
 ```
 
-The injector attaches with ptrace. If injecting fails, either run it with `sudo` or allow ptrace for the session:
+The injector attaches with ptrace. If injecting fails, run it with `sudo` or allow ptrace for the session:
 
 ```bash
 echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
 ```
 
-## In game
+## Controls
 
-- **Right Shift** opens and closes the GUI. **Esc** also closes it.
-- Click a module to toggle it. Right click or use the gear to open its settings.
-- Click a module's bind badge and press a key to bind it. **Esc** or **Backspace** clears the bind.
-- **Allow Input** on the GUI module lets you keep playing while the GUI is open.
-- **Unload** in the sidebar removes Wraith from the game.
+| Key | Action |
+|---|---|
+| Right Shift | Open or close the GUI |
+| Esc | Close the GUI |
+| Left click | Toggle a module |
+| Right click | Open a module's settings |
+
+To bind a module, click its bind badge and press a key. **Esc** or **Backspace** clears the bind. **Unload** in the sidebar removes Wraith from the game.
 
 ## Profiles
 
-Profiles live in `~/.wraith/profiles`. Save, load, bind and delete them from the Configs tab. The `default` profile is created on first launch.
+Profiles are stored in `~/.wraith/profiles`. Save, load, bind and delete them from the **Configs** tab. A `default` profile is created the first time you inject.
 
 ## Debug logging
 
-Logging is off by default. Set `debug` to `true` in `src/client/entry.cpp` (client) or `src/injector/main.cpp` (injector) and rebuild. The client then logs to the game's console and to `~/.wraith/wraith.log`.
+Logging is off by default. Set `debug` to `true` in `src/client/entry.cpp` for the client or `src/injector/main.cpp` for the injector, then rebuild. The client then logs to the game's console and to `~/.wraith/wraith.log`.
