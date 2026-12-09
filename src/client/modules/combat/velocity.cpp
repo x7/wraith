@@ -217,22 +217,12 @@ void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobje
 
 bool define_helper(JNIEnv* env) {
     helper_name = jni_util::class_name(patcher, entity) + "$Velocity";
-    jclass cls = jni_util::load_class(env, entity, helper_name);
+    helper = class_patch::define_class(env, entity, helper_name, helper_bytes());
 
-    if(!cls) {
-        std::vector<uint8_t> bytes = helper_bytes();
-        jobject loader = jni_util::class_loader(env, entity);
-        cls = env->DefineClass(helper_name.c_str(), loader, reinterpret_cast<const jbyte*>(bytes.data()), static_cast<jsize>(bytes.size()));
-        cls = jni_util::clear(env) ? nullptr : cls;
-        jni_util::drop(env, {loader});
-    }
-
-    if(!cls) {
+    if(!helper) {
         return false;
     }
 
-    helper = static_cast<jclass>(env->NewGlobalRef(cls));
-    env->DeleteLocalRef(cls);
     player_fid = env->GetStaticFieldID(helper, "player", "Ljava/lang/Object;");
     chance_fid = env->GetStaticFieldID(helper, "chance", "D");
     horizontal_fid = env->GetStaticFieldID(helper, "horizontal", "D");

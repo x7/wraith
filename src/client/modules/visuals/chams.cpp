@@ -1,10 +1,10 @@
 #include "../module.h"
+#include "../../core/gl.h"
 #include "../../core/log.h"
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 
-#include <dlfcn.h>
 #include <string>
 #include <vector>
 
@@ -31,14 +31,6 @@ enum class State {
     Ready,
     Unavailable
 };
-
-#ifdef __APPLE__
-const char* kGlLibrary = "/System/Library/Frameworks/OpenGL.framework/OpenGL";
-#endif
-
-#ifndef __APPLE__
-const char* kGlLibrary = "libGL.so.1";
-#endif
 
 constexpr unsigned kDepthRange = 0x0B70;
 constexpr double kChamsFar = 0.01;
@@ -104,20 +96,9 @@ bool active = false;
 bool show_mobs = false;
 bool show_animals = false;
 
-template<typename Fn> bool load_gl(void* library, const char* name, Fn& target) {
-    target = reinterpret_cast<Fn>(dlsym(library ? library : RTLD_DEFAULT, name));
-
-    return target != nullptr;
-}
-
 bool resolve_gl() {
-    void* library = dlopen(kGlLibrary, RTLD_NOW | RTLD_NOLOAD);
-    bool found = load_gl(library, "glGetFloatv", gl.get_float) && load_gl(library, "glDepthRange", gl.depth_range) &&
-                 load_gl(library, "glGetIntegerv", gl.get_integer);
-    bool active_found = load_gl(library, "glActiveTexture", gl.active_texture) || load_gl(library, "glActiveTextureARB", gl.active_texture);
-    bool coord_found = load_gl(library, "glMultiTexCoord2f", gl.tex_coord) || load_gl(library, "glMultiTexCoord2fARB", gl.tex_coord);
-
-    return found && active_found && coord_found;
+    return load_gl("glGetFloatv", gl.get_float) && load_gl("glDepthRange", gl.depth_range) && load_gl("glGetIntegerv", gl.get_integer) &&
+           load_gl("glActiveTexture", "glActiveTextureARB", gl.active_texture) && load_gl("glMultiTexCoord2f", "glMultiTexCoord2fARB", gl.tex_coord);
 }
 
 bool empty_marker(jvmtiEnv* jvmti, jclass cls) {
@@ -415,38 +396,11 @@ bool learn_entity_types(JNIEnv* env, jobject player) {
 
 bool define_helper(JNIEnv* env) {
     helper_name = jni_util::class_name(patcher, manager) + "$Chams";
-    jclass cls = jni_util::load_class(env, manager, helper_name);
-
-    if(!cls) {
-        class_patch::ClassWriter writer;
-        uint16_t this_class = writer.class_ref(helper_name);
-        uint16_t super_class = writer.class_ref("java/lang/Object");
-        writer.add_native("render", kRenderSig);
-        writer.add_native("visible", kVisibleSig);
-        writer.add_native("render_wrapped", kWrappedSig);
-        std::vector<uint8_t> bytes = writer.finish(this_class, super_class);
-        jobject loader = jni_util::class_loader(env, manager);
-        cls = env->DefineClass(helper_name.c_str(), loader, reinterpret_cast<const jbyte*>(bytes.data()), static_cast<jsize>(bytes.size()));
-        cls = jni_util::clear(env) ? nullptr : cls;
-        jni_util::drop(env, {loader});
-    }
-
-    if(!cls) {
-        return false;
-    }
-
-    JNINativeMethod natives[] = {
-        {const_cast<char*>("render"), const_cast<char*>(kRenderSig), reinterpret_cast<void*>(native_render)},
-        {const_cast<char*>("visible"), const_cast<char*>(kVisibleSig), reinterpret_cast<void*>(native_visible)},
-        {const_cast<char*>("render_wrapped"), const_cast<char*>(kWrappedSig), reinterpret_cast<void*>(native_wrapped)},
-    };
-    bool registered = env->RegisterNatives(cls, natives, static_cast<jint>(std::size(natives))) == JNI_OK && !jni_util::clear(env);
-
-    if(registered) {
-        helper = static_cast<jclass>(env->NewGlobalRef(cls));
-    }
-
-    env->DeleteLocalRef(cls);
+    helper = class_patch::native_helper(env, manager, helper_name, {
+        {"render", kRenderSig, reinterpret_cast<void*>(native_render)},
+        {"visible", kVisibleSig, reinterpret_cast<void*>(native_visible)},
+        {"render_wrapped", kWrappedSig, reinterpret_cast<void*>(native_wrapped)},
+    });
 
     return helper != nullptr;
 }

@@ -357,9 +357,9 @@ std::vector<Instruction> live_code(jvmtiEnv* jvmti, jclass cls, jmethodID method
     return list;
 }
 
-FoundMethod declared_method(JNIEnv* env, jvmtiEnv* jvmti, jclass cls, const std::string& sig, bool (*matches)(const std::vector<Instruction>&)) {
+FoundMethod declared_method(JNIEnv* env, jvmtiEnv* jvmti, jclass cls, const SigCheck& sig_ok, CodeCheck matches) {
     for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
-        std::vector<Instruction> code = method.sig == sig && !(method.mods & jni_util::kNoBody) ? live_code(jvmti, cls, method.id) : std::vector<Instruction>();
+        std::vector<Instruction> code = sig_ok(method.sig) && !(method.mods & jni_util::kNoBody) ? live_code(jvmti, cls, method.id) : std::vector<Instruction>();
 
         if(!code.empty() && matches(code)) {
             return {static_cast<jclass>(env->NewLocalRef(cls)), method.name, method.sig, code};
@@ -369,10 +369,16 @@ FoundMethod declared_method(JNIEnv* env, jvmtiEnv* jvmti, jclass cls, const std:
     return {};
 }
 
-FoundMethod method_in(JNIEnv* env, jvmtiEnv* jvmti, jclass start, const std::string& sig, bool (*matches)(const std::vector<Instruction>&)) {
+SigCheck exact_sig(const std::string& sig) {
+    return [sig](const std::string& candidate) {
+        return candidate == sig;
+    };
+}
+
+FoundMethod method_in(JNIEnv* env, jvmtiEnv* jvmti, jclass start, const SigCheck& sig_ok, CodeCheck matches) {
     FoundMethod found;
     jni_util::walk_hierarchy(env, start, [&](jclass cls) {
-        found = declared_method(env, jvmti, cls, sig, matches);
+        found = declared_method(env, jvmti, cls, sig_ok, matches);
 
         return found.cls != nullptr;
     });
@@ -380,7 +386,7 @@ FoundMethod method_in(JNIEnv* env, jvmtiEnv* jvmti, jclass start, const std::str
     return found;
 }
 
-FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code)) {
+FoundMethod minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const SigCheck& sig_ok, CodeCheck matches) {
     jobject minecraft = Game::instance().minecraft();
 
     if(!minecraft) {
@@ -396,7 +402,7 @@ FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::strin
         jclass value_class = value ? env->GetObjectClass(value) : nullptr;
 
         if(value_class) {
-            found = method_in(env, jvmti, value_class, sig, matches);
+            found = method_in(env, jvmti, value_class, sig_ok, matches);
         }
 
         jni_util::drop(env, {value_class, value});
@@ -405,6 +411,14 @@ FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::strin
     env->DeleteLocalRef(minecraft_class);
 
     return found;
+}
+
+FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, CodeCheck matches) {
+    return minecraft_method(env, jvmti, exact_sig(sig), matches);
+}
+
+FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, bool (*sig_ok)(const std::string& sig), CodeCheck matches) {
+    return minecraft_method(env, jvmti, sig_ok, matches);
 }
 
 bool platform_class(const std::string& name) {
@@ -417,7 +431,7 @@ bool platform_class(const std::string& name) {
     return false;
 }
 
-FoundMethod find_loaded_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code)) {
+FoundMethod find_loaded_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, CodeCheck matches) {
     jint count = 0;
     jclass* classes = nullptr;
     FoundMethod found;
@@ -428,7 +442,7 @@ FoundMethod find_loaded_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& 
 
     for(jint i = 0; i < count; i++) {
         if(!found.cls && !platform_class(jni_util::class_name(jvmti, classes[i]))) {
-            found = declared_method(env, jvmti, classes[i], sig, matches);
+            found = declared_method(env, jvmti, classes[i], exact_sig(sig), matches);
         }
 
         env->DeleteLocalRef(classes[i]);
@@ -446,7 +460,9 @@ void put_instruction(std::vector<unsigned char>& bytes, size_t pos, unsigned cha
 }
 
 std::vector<unsigned char> insert_prefix(const unsigned char* data, size_t length, const ClassInfo& info, size_t code_pos, ClassWriter& pool,
-    const std::vector<uint8_t>& prefix, uint16_t prefix_stack) {
+    const std::vector<uint8_t>& code, uint16_t prefix_stack) {
+    std::vector<uint8_t> prefix((4 - code.size() % 4) % 4, 0x00);
+    prefix.insert(prefix.end(), code.begin(), code.end());
     uint8_t prefix_length = static_cast<uint8_t>(prefix.size());
     auto stack_map_name = std::find(info.strings.begin(), info.strings.end(), "StackMapTable");
     uint16_t stack_map_index = stack_map_name != info.strings.end() ? static_cast<uint16_t>(stack_map_name - info.strings.begin()) : pool.utf8("StackMapTable");
@@ -560,5 +576,46 @@ void hand_back(jvmtiEnv* jvmti, const std::vector<unsigned char>& bytes, jint* n
     std::memcpy(buf, bytes.data(), bytes.size());
     *new_length = static_cast<jint>(bytes.size());
     *new_data = buf;
+}
+jclass define_class(JNIEnv* env, jclass anchor, const std::string& name, const std::vector<uint8_t>& bytes) {
+    jclass cls = jni_util::load_class(env, anchor, name);
+
+    if(!cls) {
+        jobject loader = jni_util::class_loader(env, anchor);
+        cls = env->DefineClass(name.c_str(), loader, reinterpret_cast<const jbyte*>(bytes.data()), static_cast<jsize>(bytes.size()));
+        cls = jni_util::clear(env) ? nullptr : cls;
+        jni_util::drop(env, {loader});
+    }
+
+    jclass global = cls ? static_cast<jclass>(env->NewGlobalRef(cls)) : nullptr;
+    jni_util::drop(env, {cls});
+
+    return global;
+}
+
+jclass native_helper(JNIEnv* env, jclass anchor, const std::string& name, const std::vector<Native>& natives) {
+    ClassWriter writer;
+    uint16_t this_class = writer.class_ref(name);
+    uint16_t super_class = writer.class_ref("java/lang/Object");
+    std::vector<JNINativeMethod> methods;
+
+    for(const Native& native : natives) {
+        writer.add_native(native.name, native.sig);
+        methods.push_back({const_cast<char*>(native.name), const_cast<char*>(native.sig), native.fn});
+    }
+
+    jclass cls = define_class(env, anchor, name, writer.finish(this_class, super_class));
+
+    if(!cls) {
+        return nullptr;
+    }
+
+    if(env->RegisterNatives(cls, methods.data(), static_cast<jint>(methods.size())) == JNI_OK && !jni_util::clear(env)) {
+        return cls;
+    }
+
+    env->DeleteGlobalRef(cls);
+
+    return nullptr;
 }
 }

@@ -194,42 +194,12 @@ int find_checks(JNIEnv* env) {
 
 bool define_helper(JNIEnv* env) {
     helper_name = minecraft_name + "$ItemUseFix";
-    jclass cls = jni_util::load_class(env, minecraft_class, helper_name);
-
-    if(!cls) {
-        class_patch::ClassWriter writer;
-        uint16_t this_class = writer.class_ref(helper_name);
-        uint16_t super_class = writer.class_ref("java/lang/Object");
-
-        for(int i = 0; i < CheckCount; i++) {
-            writer.add_native(kCheckNatives[i], kCheckSig);
-            writer.add_native(kWrappedNatives[i], kWrappedSig);
-        }
-
-        std::vector<uint8_t> bytes = writer.finish(this_class, super_class);
-        jobject loader = jni_util::class_loader(env, minecraft_class);
-        cls = env->DefineClass(helper_name.c_str(), loader, reinterpret_cast<const jbyte*>(bytes.data()), static_cast<jsize>(bytes.size()));
-        cls = jni_util::clear(env) ? nullptr : cls;
-        jni_util::drop(env, {loader});
-    }
-
-    if(!cls) {
-        return false;
-    }
-
-    JNINativeMethod natives[] = {
-        {const_cast<char*>("using"), const_cast<char*>(kCheckSig), reinterpret_cast<void*>(native_using)},
-        {const_cast<char*>("hitting"), const_cast<char*>(kCheckSig), reinterpret_cast<void*>(native_hitting)},
-        {const_cast<char*>("using_wrapped"), const_cast<char*>(kWrappedSig), reinterpret_cast<void*>(native_using_wrapped)},
-        {const_cast<char*>("hitting_wrapped"), const_cast<char*>(kWrappedSig), reinterpret_cast<void*>(native_hitting_wrapped)},
-    };
-    bool registered = env->RegisterNatives(cls, natives, static_cast<jint>(std::size(natives))) == JNI_OK && !jni_util::clear(env);
-
-    if(registered) {
-        helper = static_cast<jclass>(env->NewGlobalRef(cls));
-    }
-
-    env->DeleteLocalRef(cls);
+    helper = class_patch::native_helper(env, minecraft_class, helper_name, {
+        {"using", kCheckSig, reinterpret_cast<void*>(native_using)},
+        {"hitting", kCheckSig, reinterpret_cast<void*>(native_hitting)},
+        {"using_wrapped", kWrappedSig, reinterpret_cast<void*>(native_using_wrapped)},
+        {"hitting_wrapped", kWrappedSig, reinterpret_cast<void*>(native_hitting_wrapped)},
+    });
 
     return helper != nullptr;
 }

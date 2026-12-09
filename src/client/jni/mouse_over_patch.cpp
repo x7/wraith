@@ -149,22 +149,12 @@ void store_field(JNIEnv* env, const Field& field) {
 
 bool define_helper(JNIEnv* env) {
     helper_name = jni_util::class_name(patcher, renderer) + "$Reach";
-    jclass cls = jni_util::load_class(env, renderer, helper_name);
+    helper = class_patch::define_class(env, renderer, helper_name, helper_bytes());
 
-    if(!cls) {
-        std::vector<uint8_t> bytes = helper_bytes();
-        jobject loader = jni_util::class_loader(env, renderer);
-        cls = env->DefineClass(helper_name.c_str(), loader, reinterpret_cast<const jbyte*>(bytes.data()), static_cast<jsize>(bytes.size()));
-        cls = jni_util::clear(env) ? nullptr : cls;
-        jni_util::drop(env, {loader});
-    }
-
-    if(!cls) {
+    if(!helper) {
         return false;
     }
 
-    helper = static_cast<jclass>(env->NewGlobalRef(cls));
-    env->DeleteLocalRef(cls);
 
     for(const Part& part : parts()) {
         for(const Field& field : part.fields) {

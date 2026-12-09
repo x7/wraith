@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <jni.h>
 #include <jvmti.h>
 #include <string>
@@ -58,6 +59,12 @@ private:
     uint16_t method_count = 0;
 };
 
+struct Native {
+    const char* name;
+    const char* sig;
+    void* fn;
+};
+
 struct FoundMethod {
     jclass cls = nullptr;
     std::string name;
@@ -76,8 +83,12 @@ size_t instruction_length(const unsigned char* code, size_t pc);
 std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info, const unsigned char* code, size_t length);
 std::vector<Instruction> decode_method(const unsigned char* data, const ClassInfo& info, size_t code_pos);
 std::vector<Instruction> live_code(jvmtiEnv* jvmti, jclass cls, jmethodID method);
-FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code));
-FoundMethod find_loaded_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code));
+using SigCheck = std::function<bool(const std::string& sig)>;
+using CodeCheck = bool (*)(const std::vector<Instruction>& code);
+
+FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, CodeCheck matches);
+FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, bool (*sig_ok)(const std::string& sig), CodeCheck matches);
+FoundMethod find_loaded_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, CodeCheck matches);
 void put_instruction(std::vector<unsigned char>& bytes, size_t pos, unsigned char op, uint16_t index);
 std::vector<unsigned char> insert_prefix(const unsigned char* data, size_t length, const ClassInfo& info, size_t code_pos, ClassWriter& pool,
     const std::vector<uint8_t>& prefix, uint16_t prefix_stack);
@@ -85,4 +96,6 @@ std::vector<unsigned char> insert_prefix(const unsigned char* data, size_t lengt
 jvmtiEnv* create(JNIEnv* env, jvmtiEventClassFileLoadHook hook);
 bool retransform(JNIEnv* env, jvmtiEnv* jvmti, jclass cls);
 void hand_back(jvmtiEnv* jvmti, const std::vector<unsigned char>& bytes, jint* new_length, unsigned char** new_data);
+jclass define_class(JNIEnv* env, jclass anchor, const std::string& name, const std::vector<uint8_t>& bytes);
+jclass native_helper(JNIEnv* env, jclass anchor, const std::string& name, const std::vector<Native>& natives);
 }

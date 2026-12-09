@@ -302,48 +302,15 @@ bool find_orient_camera(JNIEnv* env) {
 
 bool define_helper(JNIEnv* env) {
     helper_name = jni_util::class_name(patcher, entity) + "$Freelook";
-    jclass cls = jni_util::load_class(env, entity, helper_name);
-
-    if(!cls) {
-        class_patch::ClassWriter writer;
-        uint16_t this_class = writer.class_ref(helper_name);
-        uint16_t super_class = writer.class_ref("java/lang/Object");
-        writer.add_native("turn", "(Ljava/lang/Object;FF)Z");
-
-        for(const char* name : kViewNatives) {
-            writer.add_native(name, kViewSig);
-        }
-
-        writer.add_native("looking", kLookingSig);
-        writer.add_native("camera", kCameraSig);
-
-        std::vector<uint8_t> bytes = writer.finish(this_class, super_class);
-        jobject loader = jni_util::class_loader(env, entity);
-        cls = env->DefineClass(helper_name.c_str(), loader, reinterpret_cast<const jbyte*>(bytes.data()), static_cast<jsize>(bytes.size()));
-        cls = jni_util::clear(env) ? nullptr : cls;
-        jni_util::drop(env, {loader});
-    }
-
-    if(!cls) {
-        return false;
-    }
-
-    JNINativeMethod natives[] = {
-        {const_cast<char*>("turn"), const_cast<char*>("(Ljava/lang/Object;FF)Z"), reinterpret_cast<void*>(native_turn)},
-        {const_cast<char*>("pitch"), const_cast<char*>(kViewSig), reinterpret_cast<void*>(native_pitch)},
-        {const_cast<char*>("yaw"), const_cast<char*>(kViewSig), reinterpret_cast<void*>(native_yaw)},
-        {const_cast<char*>("prev_pitch"), const_cast<char*>(kViewSig), reinterpret_cast<void*>(native_prev_pitch)},
-        {const_cast<char*>("prev_yaw"), const_cast<char*>(kViewSig), reinterpret_cast<void*>(native_prev_yaw)},
-        {const_cast<char*>("looking"), const_cast<char*>(kLookingSig), reinterpret_cast<void*>(native_looking)},
-        {const_cast<char*>("camera"), const_cast<char*>(kCameraSig), reinterpret_cast<void*>(native_camera)},
-    };
-    bool registered = env->RegisterNatives(cls, natives, static_cast<jint>(std::size(natives))) == JNI_OK && !jni_util::clear(env);
-
-    if(registered) {
-        helper = static_cast<jclass>(env->NewGlobalRef(cls));
-    }
-
-    env->DeleteLocalRef(cls);
+    helper = class_patch::native_helper(env, entity, helper_name, {
+        {"turn", "(Ljava/lang/Object;FF)Z", reinterpret_cast<void*>(native_turn)},
+        {"pitch", kViewSig, reinterpret_cast<void*>(native_pitch)},
+        {"yaw", kViewSig, reinterpret_cast<void*>(native_yaw)},
+        {"prev_pitch", kViewSig, reinterpret_cast<void*>(native_prev_pitch)},
+        {"prev_yaw", kViewSig, reinterpret_cast<void*>(native_prev_yaw)},
+        {"looking", kLookingSig, reinterpret_cast<void*>(native_looking)},
+        {"camera", kCameraSig, reinterpret_cast<void*>(native_camera)},
+    });
 
     return helper != nullptr;
 }
