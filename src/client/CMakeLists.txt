@@ -45,10 +45,10 @@ set(CLIENT_SOURCES
     hooks/gl_util.cpp
     hooks/gl_hook.cpp
     hooks/focus.cpp
-    gui/gui.cpp
     config/config_manager.cpp
     modules/module.cpp
     modules/combat/left_clicker.cpp
+    modules/combat/right_clicker.cpp
     modules/movement/sprint.cpp
     modules/visuals/gui.cpp
     modules/visuals/notifications.cpp

@@ -5,6 +5,20 @@
 
 namespace wraith {
 namespace {
+void update(JNIEnv* env, Module& module, bool playing);
+
+Module create() {
+    Module module;
+    module.name = "Sprint";
+    module.category = "Movement";
+    module.description = "Automatically sprints when moving forward";
+    module.update = update;
+
+    return module;
+}
+
+RegisterModule registration(create);
+
 jfieldID pressed_fid = nullptr;
 bool was_enabled = false;
 
@@ -31,17 +45,5 @@ void update(JNIEnv* env, Module& module, bool playing) {
         env->SetBooleanField(sprint_key, pressed_fid, JNI_TRUE);
     }
 }
-
-Module create() {
-    Module module;
-    module.name = "Sprint";
-    module.category = "Movement";
-    module.description = "Automatically sprints when moving forward";
-    module.update = update;
-
-    return module;
-}
-
-RegisterModule registration(create);
 }
 }

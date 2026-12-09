@@ -3,6 +3,7 @@
 #include "../jni/jni_util.h"
 
 #include <algorithm>
+#include <random>
 
 namespace wraith {
 std::vector<Module (*)()>& module_creators() {
@@ -42,6 +43,24 @@ Setting make_range(const std::string& name, float low, float high, float min, fl
     setting.max_val = max;
 
     return setting;
+}
+
+std::mt19937& random_engine() {
+    static std::mt19937 engine{std::random_device{}()};
+
+    return engine;
+}
+
+float random_between(float low, float high) {
+    return std::uniform_real_distribution<float>(low, high)(random_engine());
+}
+
+float random_gaussian(float mean, float spread) {
+    return std::normal_distribution<float>(mean, spread)(random_engine());
+}
+
+float random_in_range(const Setting& range) {
+    return random_between(range.float_val, std::max(range.high_val, range.float_val + 0.01f));
 }
 
 ModuleManager& ModuleManager::instance() {

@@ -38,6 +38,7 @@ struct Module {
     int keybind = 0;
     std::vector<Setting> settings;
     void (*update)(JNIEnv* env, Module& module, bool playing) = nullptr;
+    void (*render)(Module& module) = nullptr;
 
     float toggle_anim = 0.0f;
     float hover_anim = 0.0f;
@@ -62,6 +63,9 @@ struct Module {
 Setting make_toggle(const std::string& name, bool on);
 Setting make_mode(const std::string& name, const std::vector<std::string>& modes);
 Setting make_range(const std::string& name, float low, float high, float min, float max);
+float random_between(float low, float high);
+float random_gaussian(float mean, float spread);
+float random_in_range(const Setting& range);
 
 struct RegisterModule {
     explicit RegisterModule(Module (*create)());

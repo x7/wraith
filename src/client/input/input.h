@@ -19,6 +19,12 @@ public:
     bool raw_mouse_clicked(int button) const;
     bool raw_mouse_down(int button) const;
     jobject keybind(const std::string& description) const;
+    void click_keybind(JNIEnv* env, jobject binding);
+    void set_keybind_down(JNIEnv* env, jobject binding, bool down);
+
+    bool can_click_keybinds() const {
+        return on_tick || keybind_press_time_fid;
+    }
 
     int last_key_pressed() const {
         return last_pressed_keysym;
@@ -63,6 +69,7 @@ private:
     jclass keybind_class = nullptr;
     jmethodID unpress_all = nullptr;
     jmethodID set_key_state = nullptr;
+    jmethodID on_tick = nullptr;
 
     jfieldID in_game_focus_fid = nullptr;
     jfieldID movement_input_fid = nullptr;
@@ -75,6 +82,8 @@ private:
     jobject previous_screen = nullptr;
     std::map<std::string, jobject> keybinds;
     jfieldID keybind_pressed_fid = nullptr;
+    jfieldID keybind_code_fid = nullptr;
+    jfieldID keybind_press_time_fid = nullptr;
 
     bool check(const char* keymap, KeySym key) const;
     void grab(KeySym key, bool& grabbed, bool wanted);

@@ -52,6 +52,7 @@ struct McNames {
     const char* on_tick_name = nullptr;
 
     const char* left_click_counter_field = nullptr;
+    const char* right_click_delay_field = nullptr;
     const char* object_mouse_over_field = nullptr;
     const char* object_mouse_over_sig = nullptr;
     const char* hit_type_field = nullptr;

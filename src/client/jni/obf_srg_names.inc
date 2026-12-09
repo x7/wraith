@@ -29,6 +29,7 @@ const Member k1_7_10_members[] = {
     {"field_151474_i", "i", "I"},
     {"func_74507_a", "a", "(I)V"},
     {"field_71429_W", "U", "I"},
+    {"field_71467_ac", "ad", "I"},
     {"field_71476_x", "t", "Lazu;"},
 };
 
@@ -57,6 +58,7 @@ const Member k1_8_9_members[] = {
     {"field_151474_i", "i", "I"},
     {"func_74507_a", "a", "(I)V"},
     {"field_71429_W", "ag", "I"},
+    {"field_71467_ac", "ap", "I"},
     {"field_71476_x", "s", "Lauh;"},
 };
 

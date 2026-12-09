@@ -6,21 +6,39 @@
 
 #include <algorithm>
 #include <chrono>
-#include <random>
 
 namespace wraith {
 namespace {
+void update(JNIEnv* env, Module& module, bool playing);
+
+Module create() {
+    Module module;
+    module.name = "Left Clicker";
+    module.category = "Combat";
+    module.description = "Automatically clicks for you";
+    module.settings.push_back(make_range("CPS", 10.0f, 14.0f, 6.0f, 20.0f));
+    module.settings.push_back(make_mode("Mode", {"Regular", "Butterfly", "Jitter"}));
+    module.settings.push_back(make_toggle("Allow Breaking Blocks", true));
+    module.settings.push_back(make_toggle("Use Exhaust", true));
+    module.update = update;
+
+    return module;
+}
+
+RegisterModule registration(create);
+
 using Clock = std::chrono::steady_clock;
 
+enum class ClickMode {
+    Regular,
+    Butterfly,
+    Jitter
+};
+
 bool resolved = false;
-jfieldID pressed_fid = nullptr;
-jfieldID press_time_fid = nullptr;
-jfieldID key_code_fid = nullptr;
 jfieldID click_counter_fid = nullptr;
 jfieldID mouse_over_fid = nullptr;
 jfieldID hit_type_fid = nullptr;
-jmethodID on_tick = nullptr;
-jmethodID set_key_state = nullptr;
 jmethodID ordinal = nullptr;
 
 bool clicking = false;
@@ -29,29 +47,6 @@ int burst = 0;
 int next_delay = 0;
 float exhaustion = 0.0f;
 Clock::time_point last_click;
-
-std::mt19937 rng{std::random_device{}()};
-
-float random(float low, float high) {
-    return std::uniform_real_distribution<float>(low, high)(rng);
-}
-
-float gaussian(float mean, float spread) {
-    return std::normal_distribution<float>(mean, spread)(rng);
-}
-
-void set_pressed(JNIEnv* env, jobject attack, jclass keybind_class, int key_code, bool down) {
-    if(set_key_state && key_code != 0) {
-        env->CallStaticVoidMethod(keybind_class, set_key_state, key_code, down);
-        jni_util::clear(env);
-
-        return;
-    }
-
-    if(pressed_fid) {
-        env->SetBooleanField(attack, pressed_fid, down);
-    }
-}
 
 void update(JNIEnv* env, Module& module, bool playing) {
     Input& input = Input::instance();
@@ -63,33 +58,23 @@ void update(JNIEnv* env, Module& module, bool playing) {
         return;
     }
 
-    jclass keybind_class = env->GetObjectClass(attack);
-
     if(!resolved) {
         jclass minecraft_class = env->GetObjectClass(minecraft);
         jclass hit_class = names.object_mouse_over_sig ? names.find_class(env, jni_util::strip_sig(names.object_mouse_over_sig).c_str()) : nullptr;
         jclass enum_class = env->FindClass("java/lang/Enum");
-        pressed_fid = jni_util::field_id(env, keybind_class, names.keybind_pressed_field, "Z");
-        press_time_fid = jni_util::field_id(env, keybind_class, names.keybind_press_time_field, "I");
-        key_code_fid = jni_util::field_id(env, keybind_class, names.keybind_code_field, "I");
         click_counter_fid = jni_util::field_id(env, minecraft_class, names.left_click_counter_field, "I");
         mouse_over_fid = jni_util::field_id(env, minecraft_class, names.object_mouse_over_field, names.object_mouse_over_sig);
         hit_type_fid = jni_util::field_id(env, hit_class, names.hit_type_field, names.hit_type_sig);
         ordinal = jni_util::method_id(env, enum_class, "ordinal", "()I");
-        on_tick = names.on_tick_name ? env->GetStaticMethodID(keybind_class, names.on_tick_name, "(I)V") : nullptr;
-        on_tick = jni_util::clear(env) ? nullptr : on_tick;
-        set_key_state = names.set_key_state_name ? env->GetStaticMethodID(keybind_class, names.set_key_state_name, "(IZ)V") : nullptr;
-        set_key_state = jni_util::clear(env) ? nullptr : set_key_state;
         resolved = true;
         jni_util::drop(env, {enum_class, hit_class, minecraft_class});
     }
 
-    int key_code = key_code_fid ? env->GetIntField(attack, key_code_fid) : 0;
     bool mouse_down = input.raw_mouse_down(0) && !input.raw_mouse_down(1);
-    bool should_click = playing && module.enabled && mouse_down && (on_tick || press_time_fid);
+    bool should_click = playing && module.enabled && mouse_down && input.can_click_keybinds();
 
     if(clicking && !mouse_down) {
-        set_pressed(env, attack, keybind_class, key_code, false);
+        input.set_keybind_down(env, attack, false);
     }
 
     bool check_block = should_click && module.setting("Allow Breaking Blocks")->bool_val && mouse_over_fid && hit_type_fid && ordinal;
@@ -117,53 +102,36 @@ void update(JNIEnv* env, Module& module, bool playing) {
     auto since_last = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_click).count();
 
     if(!clicking || since_last < next_delay) {
-        env->DeleteLocalRef(keybind_class);
-
         return;
     }
-
-    bool ticked = on_tick && key_code != 0;
-    int press_time = press_time_fid ? env->GetIntField(attack, press_time_fid) : 0;
 
     if(click_counter_fid) {
         env->SetIntField(minecraft, click_counter_fid, 0);
     }
 
-    if(ticked) {
-        env->CallStaticVoidMethod(keybind_class, on_tick, key_code);
-        jni_util::clear(env);
+    input.click_keybind(env, attack);
+
+    ClickMode mode = static_cast<ClickMode>(module.setting("Mode")->mode_index);
+    float base = 1000.0f / random_in_range(*module.setting("CPS"));
+    float delay = std::clamp(random_gaussian(base, base * 0.08f), base * 0.7f, base * 1.3f);
+
+    if(mode == ClickMode::Butterfly) {
+        delay = clicks % 2 == 0 ? random_gaussian(base * 0.56f, base * 0.12f) : random_gaussian(base * 1.44f, base * 0.18f);
     }
 
-    if(press_time_fid && (!ticked || press_time == 0)) {
-        env->SetIntField(attack, press_time_fid, press_time + 1);
+    if(mode == ClickMode::Jitter && burst == 0 && random_between(0.0f, 1.0f) < 0.2f) {
+        burst = static_cast<int>(random_between(1.0f, 4.0f));
     }
 
-    set_pressed(env, attack, keybind_class, key_code, true);
-    env->DeleteLocalRef(keybind_class);
-
-    Setting* cps = module.setting("CPS");
-    Setting* mode_setting = module.setting("Mode");
-    const std::string& mode = mode_setting->modes[mode_setting->mode_index];
-    float base = 1000.0f / random(cps->float_val, std::max(cps->high_val, cps->float_val + 0.01f));
-    float delay = std::clamp(gaussian(base, base * 0.08f), base * 0.7f, base * 1.3f);
-
-    if(mode == "Butterfly") {
-        delay = clicks % 2 == 0 ? gaussian(base * 0.56f, base * 0.12f) : gaussian(base * 1.44f, base * 0.18f);
-    }
-
-    if(mode == "Jitter" && burst == 0 && random(0.0f, 1.0f) < 0.2f) {
-        burst = static_cast<int>(random(1.0f, 4.0f));
-    }
-
-    if(mode == "Jitter") {
-        delay = burst > 0 ? gaussian(base * 0.65f, base * 0.08f) : gaussian(base, base * 0.15f);
+    if(mode == ClickMode::Jitter) {
+        delay = burst > 0 ? random_gaussian(base * 0.65f, base * 0.08f) : random_gaussian(base, base * 0.15f);
         burst = std::max(burst - 1, 0);
     }
 
     if(module.setting("Use Exhaust")->bool_val) {
-        exhaustion = std::min(exhaustion + random(0.0005f, 0.004f), 0.35f);
+        exhaustion = std::min(exhaustion + random_between(0.0005f, 0.004f), 0.35f);
 
-        if(random(0.0f, 1.0f) < 0.0125f) {
+        if(random_between(0.0f, 1.0f) < 0.0125f) {
             exhaustion *= 0.7f;
         }
 
@@ -174,21 +142,5 @@ void update(JNIEnv* env, Module& module, bool playing) {
     last_click = now;
     next_delay = static_cast<int>(std::max(delay, 15.0f));
 }
-
-Module create() {
-    Module module;
-    module.name = "Left Clicker";
-    module.category = "Combat";
-    module.description = "Automatically clicks for you";
-    module.settings.push_back(make_range("CPS", 10.0f, 14.0f, 6.0f, 20.0f));
-    module.settings.push_back(make_mode("Mode", {"Regular", "Butterfly", "Jitter"}));
-    module.settings.push_back(make_toggle("Allow Breaking Blocks", true));
-    module.settings.push_back(make_toggle("Use Exhaust", true));
-    module.update = update;
-
-    return module;
-}
-
-RegisterModule registration(create);
 }
 }

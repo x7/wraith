@@ -4,10 +4,62 @@
 
 #include <imgui.h>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 namespace wraith {
+namespace theme {
+constexpr ImU32 bg = IM_COL32(17, 18, 23, 252);
+constexpr ImU32 sidebar = IM_COL32(13, 14, 18, 252);
+constexpr ImU32 panel = IM_COL32(24, 25, 32, 255);
+constexpr ImU32 panel_hover = IM_COL32(29, 31, 40, 255);
+constexpr ImU32 sunken = IM_COL32(19, 20, 26, 255);
+constexpr ImU32 raised = IM_COL32(34, 36, 46, 255);
+constexpr ImU32 border = IM_COL32(40, 42, 54, 255);
+constexpr ImU32 border_hi = IM_COL32(62, 65, 82, 255);
+
+constexpr ImU32 accent = IM_COL32(99, 102, 241, 255);
+constexpr ImU32 accent_hover = IM_COL32(118, 121, 248, 255);
+constexpr ImU32 accent_soft = IM_COL32(99, 102, 241, 34);
+constexpr ImU32 accent_line = IM_COL32(99, 102, 241, 120);
+constexpr ImU32 accent_text = IM_COL32(165, 167, 255, 255);
+
+constexpr ImU32 text = IM_COL32(236, 237, 243, 255);
+constexpr ImU32 soft = IM_COL32(196, 198, 210, 255);
+constexpr ImU32 muted = IM_COL32(140, 143, 160, 255);
+constexpr ImU32 dim = IM_COL32(88, 91, 108, 255);
+constexpr ImU32 track = IM_COL32(46, 48, 61, 255);
+
+constexpr ImU32 green = IM_COL32(74, 222, 128, 255);
+constexpr ImU32 green_soft = IM_COL32(74, 222, 128, 30);
+constexpr ImU32 red = IM_COL32(248, 113, 113, 255);
+constexpr ImU32 red_fill = IM_COL32(220, 38, 38, 255);
+constexpr ImU32 red_soft = IM_COL32(248, 113, 113, 22);
+
+constexpr float win_w = 720.0f;
+constexpr float win_h = 480.0f;
+constexpr float sidebar_w = 172.0f;
+constexpr float header_h = 66.0f;
+constexpr float side_item_h = 34.0f;
+constexpr float card_h = 58.0f;
+constexpr float card_gap = 8.0f;
+constexpr float card_pad_x = 16.0f;
+constexpr float card_rounding = 9.0f;
+constexpr float content_pad = 16.0f;
+constexpr float toggle_w = 36.0f;
+constexpr float toggle_h = 20.0f;
+constexpr float frame_round = 7.0f;
+}
+
+float frame_time();
+float animate(float current, float target, float speed);
+float ease_out(float progress);
+float smooth(float progress);
+std::string fit_text(ImFont* font, const std::string& text, float max_width);
+ImU32 mix(ImU32 from, ImU32 to, float amount);
+ImU32 with_alpha(ImU32 color, float alpha);
+void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, const char* text);
+void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float shadow_size, float opacity);
+void draw_category_icon(ImDrawList* draw_list, const std::string& name, ImVec2 center, ImU32 color);
+
 class Gui {
 public:
     static Gui& instance();
@@ -29,6 +81,14 @@ public:
         return binding_module || !binding_profile.empty();
     }
 
+    ImFont* bold_font() const {
+        return font_bold;
+    }
+
+    ImFont* small_font() const {
+        return font_small;
+    }
+
     ImVec2 position() const {
         return window_pos;
     }
@@ -39,14 +99,6 @@ public:
     }
 
 private:
-    struct Toast {
-        Module* module;
-        bool on;
-        float age = 0.0f;
-        float y = -1.0f;
-        float state_anim = 0.0f;
-    };
-
     Gui() = default;
 
     bool visible = false;
@@ -77,9 +129,6 @@ private:
     ImFont* font_bold = nullptr;
     ImFont* font_main = nullptr;
     ImFont* font_small = nullptr;
-
-    std::vector<Toast> toasts;
-    std::unordered_map<Module*, bool> last_state;
 
     bool draw_side_item(ImDrawList* draw_list, const std::string& label, ImVec2 pos, bool active, int enabled_count);
     void draw_module_card(Module* module, float width);

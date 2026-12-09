@@ -54,6 +54,8 @@ const char* const kOnTick[] = {
     "onTick", "func_74507_a", "m_48437315", "IlIIIIIllllIllIIIlIllIIII", "IlIIlllllllllIlIlIlIIIlII", "method_1427", nullptr};
 const char* const kLeftClickCounter[] = {
     "leftClickCounter", "field_71429_W", "f_12143847", "IllIIIlIIlIIlIlIIlllIIllI", "IllIllIllIIIlIIIlIIIlIlll", "field_1729", nullptr};
+const char* const kRightClickDelay[] = {
+    "rightClickDelayTimer", "field_71467_ac", "f_98934656", "IlIllIIIIlIlllIIllllIIlll", "IlIIlIIlIIIIIllllIIIIIIII", "field_1755", nullptr};
 const char* const kObjectMouseOver[] = {
     "objectMouseOver", "field_71476_x", "f_81460813", "IlIllIlIIlIllIIIIlIIIlllI", "IlllIlllIlIlIlllIIIIlIIlI", "field_1765", nullptr};
 const char* const kMoveStrafing[] = {
@@ -490,6 +492,7 @@ void McNames::detect(JNIEnv* env) {
 
     in_game_focus_field = store(pick_member(fields, kInGameFocus, "Z", false));
     left_click_counter_field = store(pick_member(fields, kLeftClickCounter, "I", false));
+    right_click_delay_field = store(pick_member(fields, kRightClickDelay, "I", false));
 
     for(const ju::FieldInfo& field : fields) {
         if(!hit_type_field && field.sig[0] == 'L' && name_matches(field.name, kObjectMouseOver)) {

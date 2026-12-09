@@ -633,6 +633,8 @@ void Input::init_jni(JNIEnv* env) {
     input_forward_fid = jni_util::field_id(env, movement, names.input_forward_field, "F");
     input_strafe_fid = jni_util::field_id(env, movement, names.input_strafe_field, "F");
     keybind_pressed_fid = jni_util::field_id(env, keybind, names.keybind_pressed_field, "Z");
+    keybind_code_fid = jni_util::field_id(env, keybind, names.keybind_code_field, "I");
+    keybind_press_time_fid = jni_util::field_id(env, keybind, names.keybind_press_time_field, "I");
     in_game_focus_fid = jni_util::field_id(env, minecraft_class, names.in_game_focus_field, "Z");
     display_screen = jni_util::method_id(env, minecraft_class, names.display_screen_name, names.display_screen_sig);
     keybind_class = keybind ? static_cast<jclass>(env->NewGlobalRef(keybind)) : nullptr;
@@ -640,6 +642,8 @@ void Input::init_jni(JNIEnv* env) {
     unpress_all = jni_util::clear(env) ? nullptr : unpress_all;
     set_key_state = keybind && names.set_key_state_name ? env->GetStaticMethodID(keybind, names.set_key_state_name, "(IZ)V") : nullptr;
     set_key_state = jni_util::clear(env) ? nullptr : set_key_state;
+    on_tick = keybind && names.on_tick_name ? env->GetStaticMethodID(keybind, names.on_tick_name, "(I)V") : nullptr;
+    on_tick = jni_util::clear(env) ? nullptr : on_tick;
 
     jfieldID description_fid = jni_util::field_id(env, keybind, names.keybind_description_field, "Ljava/lang/String;");
     jfieldID settings_fid = jni_util::field_id(env, minecraft_class, names.settings_field, names.settings_sig);
@@ -780,6 +784,38 @@ jobject Input::keybind(const std::string& description) const {
     auto found = keybinds.find(description);
 
     return found == keybinds.end() ? nullptr : found->second;
+}
+
+void Input::click_keybind(JNIEnv* env, jobject binding) {
+    int key_code = keybind_code_fid ? env->GetIntField(binding, keybind_code_fid) : 0;
+    int press_time = keybind_press_time_fid ? env->GetIntField(binding, keybind_press_time_fid) : 0;
+    bool ticked = on_tick && key_code != 0;
+
+    if(ticked) {
+        env->CallStaticVoidMethod(keybind_class, on_tick, key_code);
+        jni_util::clear(env);
+    }
+
+    if(keybind_press_time_fid && (!ticked || press_time == 0)) {
+        env->SetIntField(binding, keybind_press_time_fid, press_time + 1);
+    }
+
+    set_keybind_down(env, binding, true);
+}
+
+void Input::set_keybind_down(JNIEnv* env, jobject binding, bool down) {
+    int key_code = keybind_code_fid ? env->GetIntField(binding, keybind_code_fid) : 0;
+
+    if(set_key_state && key_code != 0) {
+        env->CallStaticVoidMethod(keybind_class, set_key_state, key_code, down);
+        jni_util::clear(env);
+
+        return;
+    }
+
+    if(keybind_pressed_fid) {
+        env->SetBooleanField(binding, keybind_pressed_fid, down);
+    }
 }
 
 bool Input::key_down(KeySym key) const {
