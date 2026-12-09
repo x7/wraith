@@ -84,6 +84,7 @@ private:
     jmethodID display_screen = nullptr;
     jobject dummy_screen = nullptr;
     jobject previous_screen = nullptr;
+    jfieldID behind_fid = nullptr;
     std::map<std::string, jobject> keybinds;
     jfieldID keybind_pressed_fid = nullptr;
     jfieldID keybind_code_fid = nullptr;
@@ -94,6 +95,7 @@ private:
     void init_jni(JNIEnv* env);
     ScreenState screen_state(JNIEnv* env);
     void set_screen(JNIEnv* env, jobject screen);
+    void restore_screen(JNIEnv* env);
     bool out_of_world(JNIEnv* env);
     void set_in_game_focus(JNIEnv* env, bool focused);
     void set_mouse_grabbed(JNIEnv* env, bool grabbed);

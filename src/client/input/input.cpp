@@ -323,6 +323,11 @@ void Input::update(Display* x_display, Window window) {
         }
         previous_screen = screen ? env->NewGlobalRef(screen) : nullptr;
         jni_util::drop(env, {screen});
+
+        if(behind_fid) {
+            env->SetObjectField(dummy_screen, behind_fid, previous_screen);
+        }
+
         set_screen(env, dummy_screen);
         set_in_game_focus(env, false);
     }
@@ -380,17 +385,15 @@ void Input::update(Display* x_display, Window window) {
         jni_util::clear(env);
     }
 
+    bool back_to_screen = refocus && previous_screen;
+
     if(refocus) {
         drain_lwjgl_events(env);
         set_in_game_focus(env, false);
-        set_screen(env, previous_screen);
-        if(previous_screen) {
-            env->DeleteGlobalRef(previous_screen);
-        }
-        previous_screen = nullptr;
+        restore_screen(env);
     }
 
-    if(refocus && !out_of_world(env)) {
+    if(refocus && !back_to_screen && !out_of_world(env)) {
         set_in_game_focus(env, true);
         set_mouse_grabbed(env, true);
         jni_util::clear(env);
@@ -612,17 +615,28 @@ void Input::init_jni(JNIEnv* env) {
     }
 
     std::string screen = names.screen_class;
+    std::string behind_sig = "L" + screen + ";";
     class_patch::ClassWriter writer;
     uint16_t this_class = writer.class_ref(kScreenClassName);
     uint16_t super_class = writer.class_ref(screen);
     uint16_t super_ctor = writer.method_ref(super_class, "<init>", "()V");
+    uint16_t behind = writer.field_ref(this_class, "behind", behind_sig);
+    uint16_t draw = writer.method_ref(super_class, names.draw_screen_name, "(IIF)V");
+    writer.add_field("behind", behind_sig, 0x0001);
     writer.add_method("<init>", "()V", 1, 1, {0x2A, 0xB7, static_cast<uint8_t>(super_ctor >> 8), static_cast<uint8_t>(super_ctor), 0xB1});
     writer.add_method(names.pause_game_name, "()Z", 1, 1, {0x03, 0xAC});
+    writer.add_method(names.draw_screen_name, "(IIF)V", 4, 4, {
+        0x2A, 0xB4, static_cast<uint8_t>(behind >> 8), static_cast<uint8_t>(behind),
+        0xC6, 0x00, 0x0D,
+        0x2A, 0xB4, static_cast<uint8_t>(behind >> 8), static_cast<uint8_t>(behind),
+        0x02, 0x02, 0x25,
+        0xB6, static_cast<uint8_t>(draw >> 8), static_cast<uint8_t>(draw),
+        0xB1,
+    });
 
-    const char* empty_names[] = {
-        names.draw_screen_name, names.key_typed_name, names.handle_keyboard_name, names.handle_input_name, names.handle_mouse_name};
-    const char* empty_sigs[] = {"(IIF)V", "(CI)V", "()V", "()V", "()V"};
-    const uint16_t empty_locals[] = {4, 3, 1, 1, 1};
+    const char* empty_names[] = {names.key_typed_name, names.handle_keyboard_name, names.handle_input_name, names.handle_mouse_name};
+    const char* empty_sigs[] = {"(CI)V", "()V", "()V", "()V"};
+    const uint16_t empty_locals[] = {3, 1, 1, 1};
 
     for(size_t i = 0; i < std::size(empty_names) && !screen_class; i++) {
         if(empty_names[i]) {
@@ -630,7 +644,7 @@ void Input::init_jni(JNIEnv* env) {
         }
     }
 
-    std::vector<uint8_t> bytes = screen_class ? std::vector<uint8_t>() : writer.finish(this_class, super_class);
+    std::vector<uint8_t> bytes = screen_class ? std::vector<uint8_t>() : writer.finish(this_class, super_class, 49);
     screen_class = screen_class ? screen_class
                                 : env->DefineClass(kScreenClassName, loader, reinterpret_cast<const jbyte*>(bytes.data()),
                                       static_cast<jsize>(bytes.size()));
@@ -656,6 +670,7 @@ void Input::init_jni(JNIEnv* env) {
         env->SetObjectField(screen_object, minecraft_fid, game.minecraft());
     }
 
+    behind_fid = screen_object ? jni_util::field_id(env, screen_class, "behind", behind_sig.c_str()) : nullptr;
     dummy_screen = screen_object ? env->NewGlobalRef(screen_object) : nullptr;
     screen_ready = dummy_screen != nullptr;
     jni_util::drop(env, {screen_object, screen_class, loader, parent, minecraft_class});
@@ -670,11 +685,13 @@ void Input::reset() {
     grab(XK_Shift_R, rshift_grabbed, false);
     grab(XK_Escape, esc_grabbed, false);
 
+    bool back_to_screen = previous_screen != nullptr;
+
     if(env && screen_ready) {
-        set_screen(env, previous_screen);
+        restore_screen(env);
     }
 
-    if(env && !out_of_world(env)) {
+    if(env && !back_to_screen && !out_of_world(env)) {
         set_mouse_grabbed(env, true);
     }
 
@@ -848,6 +865,22 @@ Input::ScreenState Input::screen_state(JNIEnv* env) {
     jni_util::drop(env, {screen});
 
     return screen ? state : ScreenState::Empty;
+}
+
+void Input::restore_screen(JNIEnv* env) {
+    if(behind_fid) {
+        env->SetObjectField(dummy_screen, behind_fid, nullptr);
+    }
+
+    if(!previous_screen) {
+        set_screen(env, nullptr);
+
+        return;
+    }
+
+    env->SetObjectField(Game::instance().minecraft(), Game::instance().screen_fid, previous_screen);
+    env->DeleteGlobalRef(previous_screen);
+    previous_screen = nullptr;
 }
 
 void Input::set_screen(JNIEnv* env, jobject screen) {

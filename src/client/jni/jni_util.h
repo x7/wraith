@@ -8,6 +8,7 @@
 
 namespace wraith::jni_util {
 constexpr jint kStatic = 0x0008;
+constexpr jint kNoBody = 0x0008 | 0x0100 | 0x0400;
 
 struct FieldInfo {
     jfieldID id;
@@ -38,6 +39,7 @@ jmethodID method_id(JNIEnv* env, jclass cls, const char* name, const char* sig);
 
 std::string strip_sig(const char* sig);
 std::string class_name(jvmtiEnv* jvmti, jclass cls);
+jclass base_class(JNIEnv* env, jobject object);
 jobject class_loader(JNIEnv* env, jclass cls);
 jclass load_class(JNIEnv* env, jclass owner, const std::string& name);
 }

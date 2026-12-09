@@ -1,10 +1,60 @@
 #include "class_patch.h"
+#include "game.h"
 #include "jni_util.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace wraith::class_patch {
 namespace {
+bool shift_first_frame(std::vector<unsigned char>& frames) {
+    uint8_t tag = frames[0];
+
+    if(tag < 128) {
+        bool shifted = tag != 0 && tag != 64;
+        frames[0] = shifted ? tag - 1 : tag;
+
+        return shifted;
+    }
+
+    uint16_t delta = read_u2(frames.data(), 1);
+
+    if(tag < 247 || delta == 0) {
+        return false;
+    }
+
+    frames[1] = static_cast<unsigned char>((delta - 1) >> 8);
+    frames[2] = static_cast<unsigned char>(delta - 1);
+
+    return true;
+}
+
+uint16_t entry_u2(const unsigned char* pool, const ClassInfo& info, uint16_t index, size_t at) {
+    return read_u2(pool, info.offsets[index] + at);
+}
+
+double pool_number(const unsigned char* pool, const ClassInfo& info, uint16_t index) {
+    size_t pos = info.offsets[index];
+
+    if(pool[pos] != 6) {
+        return 0.0;
+    }
+
+    uint64_t bits = static_cast<uint64_t>(read_u4(pool, pos + 1)) << 32 | read_u4(pool, pos + 5);
+    double value = 0.0;
+    std::memcpy(&value, &bits, sizeof(value));
+
+    return value;
+}
+
+void read_member(const unsigned char* pool, const ClassInfo& info, uint16_t index, Instruction& ins) {
+    uint16_t cls = entry_u2(pool, info, index, 1);
+    uint16_t name_and_type = entry_u2(pool, info, index, 3);
+    ins.owner = info.strings[entry_u2(pool, info, cls, 1)];
+    ins.name = info.strings[entry_u2(pool, info, name_and_type, 1)];
+    ins.desc = info.strings[entry_u2(pool, info, name_and_type, 3)];
+}
+
 size_t skip_attributes(const unsigned char* data, size_t pos) {
     uint16_t count = read_u2(data, pos);
     pos += 2;
@@ -102,10 +152,19 @@ void ClassWriter::add_method(const std::string& name, const std::string& desc, u
     method_count++;
 }
 
-std::vector<uint8_t> ClassWriter::finish(uint16_t this_class, uint16_t super_class) {
+void ClassWriter::add_native(const std::string& name, const std::string& desc) {
+    put_u2(methods, 0x0109);
+    put_u2(methods, utf8(name));
+    put_u2(methods, utf8(desc));
+    put_u2(methods, 0);
+    method_count++;
+}
+
+std::vector<uint8_t> ClassWriter::finish(uint16_t this_class, uint16_t super_class, uint16_t major) {
     std::vector<uint8_t> bytes;
     put_u4(bytes, 0xCAFEBABE);
-    put_u4(bytes, 0x00000034);
+    put_u2(bytes, 0);
+    put_u2(bytes, major);
     put_u2(bytes, pool_count);
     bytes.insert(bytes.end(), pool.begin(), pool.end());
     put_u2(bytes, 0x0021);
@@ -242,6 +301,187 @@ size_t instruction_length(const unsigned char* code, size_t pc) {
     return op == 0xC5 ? 4 : 1;
 }
 
+std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info, const unsigned char* code, size_t length) {
+    std::vector<Instruction> list;
+    unsigned char prev = 0;
+
+    for(size_t pc = 0; pc < length; pc += instruction_length(code, pc)) {
+        Instruction ins;
+        ins.pc = pc;
+        ins.op = code[pc];
+        ins.prev = prev;
+        size_t next = pc + instruction_length(code, pc);
+        ins.next = next < length ? code[next] : 0;
+        prev = ins.op;
+
+        if(ins.op == 0x14) {
+            ins.number = pool_number(pool, info, read_u2(code, pc + 1));
+        }
+
+        if(ins.op >= 0xB2 && ins.op <= 0xB8) {
+            read_member(pool, info, read_u2(code, pc + 1), ins);
+        }
+
+        list.push_back(ins);
+    }
+
+    return list;
+}
+
+std::vector<Instruction> decode_method(const unsigned char* data, const ClassInfo& info, size_t code_pos) {
+    return decode(data, info, data + code_pos + 14, read_u4(data, code_pos + 10));
+}
+
+std::vector<Instruction> live_code(jvmtiEnv* jvmti, jclass cls, jmethodID method) {
+    jint count = 0;
+    jint size = 0;
+    jint length = 0;
+    unsigned char* pool = nullptr;
+    unsigned char* code = nullptr;
+
+    if(jvmti->GetConstantPool(cls, &count, &size, &pool) != JVMTI_ERROR_NONE) {
+        return {};
+    }
+
+    std::vector<Instruction> list;
+
+    if(jvmti->GetBytecodes(method, &length, &code) == JVMTI_ERROR_NONE) {
+        ClassInfo info;
+        read_pool(pool, 0, static_cast<uint16_t>(count), info);
+        list = decode(pool, info, code, static_cast<size_t>(length));
+        jni_util::jfree(jvmti, code);
+    }
+
+    jni_util::jfree(jvmti, pool);
+
+    return list;
+}
+
+FoundMethod method_in(JNIEnv* env, jvmtiEnv* jvmti, jclass start, const std::string& sig, bool (*matches)(const std::vector<Instruction>&)) {
+    jclass cls = static_cast<jclass>(env->NewLocalRef(start));
+
+    while(cls && jni_util::class_name(jvmti, cls).rfind("java/", 0) != 0) {
+        for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
+            std::vector<Instruction> code = method.sig == sig && !(method.mods & jni_util::kNoBody) ? live_code(jvmti, cls, method.id) : std::vector<Instruction>();
+
+            if(!code.empty() && matches(code)) {
+                return {cls, method.name, method.sig, code};
+            }
+        }
+
+        jclass parent = env->GetSuperclass(cls);
+        env->DeleteLocalRef(cls);
+        cls = parent;
+    }
+
+    jni_util::drop(env, {cls});
+
+    return {};
+}
+
+FoundMethod find_minecraft_method(JNIEnv* env, jvmtiEnv* jvmti, const std::string& sig, bool (*matches)(const std::vector<Instruction>& code)) {
+    jobject minecraft = Game::instance().minecraft();
+
+    if(!minecraft) {
+        return {};
+    }
+
+    jclass minecraft_class = env->GetObjectClass(minecraft);
+    FoundMethod found;
+
+    for(const jni_util::FieldInfo& field : jni_util::fields_of(jvmti, minecraft_class)) {
+        bool game_object = !found.cls && field.sig[0] == 'L' && field.sig.rfind("Ljava/", 0) != 0;
+        jobject value = game_object ? env->GetObjectField(minecraft, field.id) : nullptr;
+        jclass value_class = value ? env->GetObjectClass(value) : nullptr;
+
+        if(value_class) {
+            found = method_in(env, jvmti, value_class, sig, matches);
+        }
+
+        jni_util::drop(env, {value_class, value});
+    }
+
+    env->DeleteLocalRef(minecraft_class);
+
+    return found;
+}
+
+void put_instruction(std::vector<unsigned char>& bytes, size_t pos, unsigned char op, uint16_t index) {
+    bytes[pos] = op;
+    bytes[pos + 1] = static_cast<unsigned char>(index >> 8);
+    bytes[pos + 2] = static_cast<unsigned char>(index);
+}
+
+std::vector<unsigned char> insert_prefix(const unsigned char* data, size_t length, const ClassInfo& info, size_t code_pos, ClassWriter& pool,
+    const std::vector<uint8_t>& prefix, uint16_t prefix_stack) {
+    uint8_t prefix_length = static_cast<uint8_t>(prefix.size());
+    auto stack_map_name = std::find(info.strings.begin(), info.strings.end(), "StackMapTable");
+    uint16_t stack_map_index = stack_map_name != info.strings.end() ? static_cast<uint16_t>(stack_map_name - info.strings.begin()) : pool.utf8("StackMapTable");
+
+    size_t pos = code_pos + 6;
+    uint32_t code_length = read_u4(data, pos + 4);
+    size_t handlers_pos = pos + 8 + code_length;
+    uint16_t handler_count = read_u2(data, handlers_pos);
+    size_t attributes_pos = handlers_pos + 2 + handler_count * 8;
+    uint16_t attribute_count = read_u2(data, attributes_pos);
+    std::vector<unsigned char> old_frames;
+    uint16_t frame_count = 1;
+    size_t attribute = attributes_pos + 2;
+
+    for(int i = 0; i < attribute_count; i++) {
+        uint32_t size = read_u4(data, attribute + 2);
+
+        if(info.strings[read_u2(data, attribute)] == "StackMapTable") {
+            frame_count += read_u2(data, attribute + 6);
+            old_frames.assign(data + attribute + 8, data + attribute + 6 + size);
+        }
+
+        attribute += 6 + size;
+    }
+
+    if(!old_frames.empty() && !shift_first_frame(old_frames)) {
+        return {};
+    }
+
+    std::vector<unsigned char> body;
+    put_u2(body, std::max<uint16_t>(read_u2(data, pos), prefix_stack));
+    put_u2(body, read_u2(data, pos + 2));
+    put_u4(body, code_length + prefix_length);
+    body.insert(body.end(), prefix.begin(), prefix.end());
+    body.insert(body.end(), data + pos + 8, data + handlers_pos);
+    put_u2(body, handler_count);
+
+    for(int i = 0; i < handler_count; i++) {
+        size_t handler = handlers_pos + 2 + i * 8;
+        put_u2(body, read_u2(data, handler) + prefix_length);
+        put_u2(body, read_u2(data, handler + 2) + prefix_length);
+        put_u2(body, read_u2(data, handler + 4) + prefix_length);
+        put_u2(body, read_u2(data, handler + 6));
+    }
+
+    bool needs_frames = info.major >= 50;
+    put_u2(body, needs_frames ? 1 : 0);
+
+    if(needs_frames) {
+        put_u2(body, stack_map_index);
+        put_u4(body, static_cast<uint32_t>(3 + old_frames.size()));
+        put_u2(body, frame_count);
+        body.push_back(prefix_length);
+        body.insert(body.end(), old_frames.begin(), old_frames.end());
+    }
+
+    size_t shift = pool.pool_size();
+    size_t code_end = code_pos + 6 + read_u4(data, code_pos + 2);
+    std::vector<unsigned char> sized;
+    put_u4(sized, static_cast<uint32_t>(body.size()));
+    sized.insert(sized.end(), body.begin(), body.end());
+    std::vector<unsigned char> result = pool.extend(data, length, info);
+    result.erase(result.begin() + code_pos + 2 + shift, result.begin() + code_end + shift);
+    result.insert(result.begin() + code_pos + 2 + shift, sized.begin(), sized.end());
+
+    return result;
+}
+
 jvmtiEnv* create(JNIEnv* env, jvmtiEventClassFileLoadHook hook) {
     JavaVM* vm = nullptr;
     jvmtiEnv* jvmti = nullptr;
@@ -272,7 +512,6 @@ jvmtiEnv* create(JNIEnv* env, jvmtiEventClassFileLoadHook hook) {
 bool retransform(JNIEnv* env, jvmtiEnv* jvmti, jclass cls) {
     jvmti->SetEventNotificationMode(JVMTI_ENABLE, JVMTI_EVENT_CLASS_FILE_LOAD_HOOK, nullptr);
     bool ok = jvmti->RetransformClasses(1, &cls) == JVMTI_ERROR_NONE;
-    jvmti->SetEventNotificationMode(JVMTI_DISABLE, JVMTI_EVENT_CLASS_FILE_LOAD_HOOK, nullptr);
     jni_util::clear(env);
 
     return ok;

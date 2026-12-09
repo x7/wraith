@@ -54,6 +54,7 @@ set(CLIENT_SOURCES
     modules/combat/left_clicker.cpp
     modules/combat/reach.cpp
     modules/combat/right_clicker.cpp
+    modules/combat/velocity.cpp
     modules/movement/instant_stop.cpp
     modules/movement/no_jump_delay.cpp
     modules/movement/null_move.cpp
@@ -62,6 +63,7 @@ set(CLIENT_SOURCES
     modules/utility/mouse_delay_fix.cpp
     modules/utility/no_hit_delay.cpp
     modules/visuals/anti_debuff.cpp
+    modules/visuals/freelook.cpp
     modules/visuals/gui.cpp
     modules/visuals/module_list.cpp
     modules/visuals/no_hurt_cam.cpp

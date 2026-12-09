@@ -267,16 +267,8 @@ jobject block_under(JNIEnv* env, jobject world, jobject mouse_over) {
 
 Hook learn_hook(JNIEnv* env, jobject object) {
     jvmtiEnv* jvmti = jni_util::jvmti(env);
-    jclass base = env->GetObjectClass(object);
-    jclass parent = env->GetSuperclass(base);
+    jclass base = jni_util::base_class(env, object);
     Hook hook;
-
-    while(parent && jni_util::class_name(jvmti, parent) != "java/lang/Object") {
-        env->DeleteLocalRef(base);
-        base = parent;
-        parent = env->GetSuperclass(base);
-    }
-
     hook.base = jni_util::class_name(jvmti, base);
 
     for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, base)) {
@@ -289,7 +281,7 @@ Hook learn_hook(JNIEnv* env, jobject object) {
         }
     }
 
-    jni_util::drop(env, {parent, base});
+    env->DeleteLocalRef(base);
 
     return hook;
 }

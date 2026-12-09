@@ -33,8 +33,6 @@ const Names kGetLook = {
     .vanilla_1_8_9 = "d",
 };
 
-constexpr jint kNoBody = 0x0008 | 0x0100 | 0x0400;
-constexpr unsigned char kPrefixLength = 13;
 
 enum class FixState {
     Unknown,
@@ -65,7 +63,7 @@ int laggy_turns = 0;
 bool returns_game_object(const jni_util::MethodInfo& method) {
     const std::string& sig = method.sig;
 
-    return !(method.mods & kNoBody) && sig.rfind("(F)L", 0) == 0 && sig.rfind("(F)Ljava/", 0) != 0;
+    return !(method.mods & jni_util::kNoBody) && sig.rfind("(F)L", 0) == 0 && sig.rfind("(F)Ljava/", 0) != 0;
 }
 
 bool shaped_like_get_look(const jni_util::MethodInfo& method) {
@@ -152,28 +150,6 @@ void find_living(JNIEnv* env, jobject player) {
     jni_util::drop(env, {entity, cls, player_class});
 }
 
-bool shift_first_frame(std::vector<unsigned char>& frames) {
-    uint8_t tag = frames[0];
-
-    if(tag < 128) {
-        bool shifted = tag != 0 && tag != 64;
-        frames[0] = shifted ? tag - 1 : tag;
-
-        return shifted;
-    }
-
-    uint16_t delta = class_patch::read_u2(frames.data(), 1);
-
-    if(tag < 247 || delta == 0) {
-        return false;
-    }
-
-    frames[1] = static_cast<unsigned char>((delta - 1) >> 8);
-    frames[2] = static_cast<unsigned char>(delta - 1);
-
-    return true;
-}
-
 std::vector<unsigned char> patch_get_look(const unsigned char* data, size_t length) {
     class_patch::ClassInfo info;
     size_t code_pos = class_patch::find_code(data, look_name, look_sig, info);
@@ -186,39 +162,7 @@ std::vector<unsigned char> patch_get_look(const unsigned char* data, size_t leng
     uint16_t player_ref = pool.class_ref(player_name);
     uint16_t entity_ref = pool.class_ref(entity_name);
     uint16_t super_look = pool.method_ref(entity_ref, look_name, look_sig);
-    auto stack_map_name = std::find(info.strings.begin(), info.strings.end(), "StackMapTable");
-    uint16_t stack_map_index = stack_map_name != info.strings.end() ? static_cast<uint16_t>(stack_map_name - info.strings.begin()) : pool.utf8("StackMapTable");
-
-    size_t pos = code_pos + 6;
-    uint32_t code_length = class_patch::read_u4(data, pos + 4);
-    size_t handlers_pos = pos + 8 + code_length;
-    uint16_t handler_count = class_patch::read_u2(data, handlers_pos);
-    size_t attributes_pos = handlers_pos + 2 + handler_count * 8;
-    uint16_t attribute_count = class_patch::read_u2(data, attributes_pos);
-    std::vector<unsigned char> old_frames;
-    uint16_t frame_count = 1;
-    size_t attribute = attributes_pos + 2;
-
-    for(int i = 0; i < attribute_count; i++) {
-        uint32_t size = class_patch::read_u4(data, attribute + 2);
-
-        if(info.strings[class_patch::read_u2(data, attribute)] == "StackMapTable") {
-            frame_count += class_patch::read_u2(data, attribute + 6);
-            old_frames.assign(data + attribute + 8, data + attribute + 6 + size);
-        }
-
-        attribute += 6 + size;
-    }
-
-    if(!old_frames.empty() && !shift_first_frame(old_frames)) {
-        return {};
-    }
-
-    std::vector<unsigned char> body;
-    class_patch::put_u2(body, std::max<uint16_t>(class_patch::read_u2(data, pos), 2));
-    class_patch::put_u2(body, class_patch::read_u2(data, pos + 2));
-    class_patch::put_u4(body, code_length + kPrefixLength);
-    body.insert(body.end(), {
+    std::vector<uint8_t> prefix = {
         0x2A,
         0xC1, static_cast<unsigned char>(player_ref >> 8), static_cast<unsigned char>(player_ref),
         0x99, 0x00, 0x09,
@@ -226,39 +170,9 @@ std::vector<unsigned char> patch_get_look(const unsigned char* data, size_t leng
         0x23,
         0xB7, static_cast<unsigned char>(super_look >> 8), static_cast<unsigned char>(super_look),
         0xB0,
-    });
-    body.insert(body.end(), data + pos + 8, data + handlers_pos);
-    class_patch::put_u2(body, handler_count);
+    };
 
-    for(int i = 0; i < handler_count; i++) {
-        size_t handler = handlers_pos + 2 + i * 8;
-        class_patch::put_u2(body, class_patch::read_u2(data, handler) + kPrefixLength);
-        class_patch::put_u2(body, class_patch::read_u2(data, handler + 2) + kPrefixLength);
-        class_patch::put_u2(body, class_patch::read_u2(data, handler + 4) + kPrefixLength);
-        class_patch::put_u2(body, class_patch::read_u2(data, handler + 6));
-    }
-
-    bool needs_frames = info.major >= 50;
-    class_patch::put_u2(body, needs_frames ? 1 : 0);
-
-    if(needs_frames) {
-        class_patch::put_u2(body, stack_map_index);
-        class_patch::put_u4(body, static_cast<uint32_t>(3 + old_frames.size()));
-        class_patch::put_u2(body, frame_count);
-        body.push_back(kPrefixLength);
-        body.insert(body.end(), old_frames.begin(), old_frames.end());
-    }
-
-    size_t shift = pool.pool_size();
-    size_t code_end = code_pos + 6 + class_patch::read_u4(data, code_pos + 2);
-    std::vector<unsigned char> sized;
-    class_patch::put_u4(sized, static_cast<uint32_t>(body.size()));
-    sized.insert(sized.end(), body.begin(), body.end());
-    std::vector<unsigned char> result = pool.extend(data, length, info);
-    result.erase(result.begin() + code_pos + 2 + shift, result.begin() + code_end + shift);
-    result.insert(result.begin() + code_pos + 2 + shift, sized.begin(), sized.end());
-
-    return result;
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 2);
 }
 
 void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,

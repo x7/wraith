@@ -146,6 +146,22 @@ std::string class_name(jvmtiEnv* jvmti, jclass cls) {
     return strip_sig(take(jvmti, sig).c_str());
 }
 
+jclass base_class(JNIEnv* env, jobject object) {
+    jvmtiEnv* jvmti_env = jvmti(env);
+    jclass base = env->GetObjectClass(object);
+    jclass parent = env->GetSuperclass(base);
+
+    while(parent && class_name(jvmti_env, parent) != "java/lang/Object") {
+        env->DeleteLocalRef(base);
+        base = parent;
+        parent = env->GetSuperclass(base);
+    }
+
+    drop(env, {parent});
+
+    return base;
+}
+
 jobject class_loader(JNIEnv* env, jclass cls) {
     jclass class_class = env->FindClass("java/lang/Class");
     jmethodID get_loader = method_id(env, class_class, "getClassLoader", "()Ljava/lang/ClassLoader;");

@@ -21,6 +21,32 @@ Module create() {
 
 RegisterModule registration(create);
 
+using mouse_over_patch::Instruction;
+
+bool reads_reach(const Instruction& ins) {
+    return (ins.op == 0x14 && ins.number == mouse_over_patch::kVanillaReach) || (ins.op == 0xB2 && ins.name == "reach" && ins.desc == "D");
+}
+
+bool reads_block_reach(const Instruction& ins) {
+    return ins.op == 0xB6 && ins.desc == "()F" && ins.next == 0x8D;
+}
+
+std::vector<uint8_t> at_least_reach(class_patch::ClassWriter& writer, uint16_t helper) {
+    uint16_t reach = writer.field_ref(helper, "reach", "D");
+    uint16_t max = writer.method_ref(writer.class_ref("java/lang/Math"), "max", "(FF)F");
+
+    return {
+        0xB2, static_cast<uint8_t>(reach >> 8), static_cast<uint8_t>(reach),
+        0x90,
+        0xB8, static_cast<uint8_t>(max >> 8), static_cast<uint8_t>(max),
+    };
+}
+
+mouse_over_patch::RegisterPart part({
+    {{"reach", "D", mouse_over_patch::kVanillaReach, reads_reach}},
+    {{"block", reads_block_reach, at_least_reach}},
+});
+
 using Clock = std::chrono::steady_clock;
 
 float current = 3.0f;
@@ -30,7 +56,7 @@ void update(JNIEnv* env, Module& module, bool) {
     bool on = module.enabled && mouse_over_patch::apply(env);
 
     if(!on) {
-        mouse_over_patch::set_reach(env, mouse_over_patch::kVanillaReach);
+        mouse_over_patch::set(env, "reach", mouse_over_patch::kVanillaReach);
 
         return;
     }
@@ -44,7 +70,7 @@ void update(JNIEnv* env, Module& module, bool) {
     }
 
     current = std::clamp(current, range.float_val, std::max(range.float_val, range.high_val));
-    mouse_over_patch::set_reach(env, current);
+    mouse_over_patch::set(env, "reach", current);
 }
 }
 }
