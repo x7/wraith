@@ -660,15 +660,13 @@ void McNames::detect(JNIEnv* env) {
         return;
     }
 
-    jclass class_class = env->FindClass("java/lang/Class");
-    jmethodID get_loader = ju::method_id(env, class_class, "getClassLoader", "()Ljava/lang/ClassLoader;");
-    jobject loader = get_loader ? env->CallObjectMethod(minecraft, get_loader) : nullptr;
+    jobject loader = ju::class_loader(env, minecraft);
 
-    if(!ju::clear(env) && loader && (!classloader || !env->IsSameObject(classloader, loader))) {
+    if(loader && (!classloader || !env->IsSameObject(classloader, loader))) {
         classloader = env->NewGlobalRef(loader);
     }
 
-    ju::drop(env, {loader, class_class});
+    ju::drop(env, {loader});
 
     std::string name = ju::class_name(jvmti, minecraft);
     std::string minecraft_type = "L" + name + ";";

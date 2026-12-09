@@ -1,4 +1,5 @@
 #include "../module.h"
+#include "../../audio/click_sound.h"
 #include "../../input/input.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
@@ -20,6 +21,7 @@ Module create() {
     module.settings.push_back(make_mode("Mode", {"Regular", "Butterfly", "Jitter"}));
     module.settings.push_back(make_toggle("Allow Breaking Blocks", true));
     module.settings.push_back(make_toggle("Use Exhaust", true));
+    module.settings.push_back(make_toggle("Click Sounds", false));
     module.update = update;
 
     return module;
@@ -127,6 +129,10 @@ void update(JNIEnv* env, Module& module, bool playing) {
         }
 
         delay *= 1.0f + exhaustion;
+    }
+
+    if(module.setting("Click Sounds")->bool_val) {
+        click_sound::play(static_cast<click_sound::Style>(mode), delay, clicks);
     }
 
     clicks++;

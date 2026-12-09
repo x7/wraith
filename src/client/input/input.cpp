@@ -3,6 +3,7 @@
 #include "../core/log.h"
 #include "../gui/gui.h"
 #include "../hooks/gl_util.h"
+#include "../jni/class_patch.h"
 #include "../jni/game.h"
 #include "../jni/jni_util.h"
 #include "../jni/mc_mappings.h"
@@ -189,91 +190,6 @@ void zero_float(JNIEnv* env, jobject owner, jfieldID fid) {
         env->SetFloatField(owner, fid, 0.0f);
     }
 }
-
-void put_u2(std::vector<uint8_t>& out, uint16_t value) {
-    out.push_back(static_cast<uint8_t>(value >> 8));
-    out.push_back(static_cast<uint8_t>(value & 0xFF));
-}
-
-void put_u4(std::vector<uint8_t>& out, uint32_t value) {
-    put_u2(out, static_cast<uint16_t>(value >> 16));
-    put_u2(out, static_cast<uint16_t>(value & 0xFFFF));
-}
-
-class ClassWriter {
-public:
-    uint16_t utf8(const std::string& text) {
-        pool.push_back(0x01);
-        put_u2(pool, static_cast<uint16_t>(text.size()));
-        pool.insert(pool.end(), text.begin(), text.end());
-
-        return pool_count++;
-    }
-
-    uint16_t class_ref(const std::string& name) {
-        uint16_t name_id = utf8(name);
-        pool.push_back(0x07);
-        put_u2(pool, name_id);
-
-        return pool_count++;
-    }
-
-    uint16_t method_ref(uint16_t owner, const std::string& name, const std::string& desc) {
-        uint16_t name_id = utf8(name);
-        uint16_t desc_id = utf8(desc);
-        pool.push_back(0x0C);
-        put_u2(pool, name_id);
-        put_u2(pool, desc_id);
-        uint16_t name_and_type = pool_count++;
-
-        pool.push_back(0x0A);
-        put_u2(pool, owner);
-        put_u2(pool, name_and_type);
-
-        return pool_count++;
-    }
-
-    void add_method(
-        const std::string& name, const std::string& desc, uint16_t max_stack, uint16_t max_locals, const std::vector<uint8_t>& code) {
-        put_u2(methods, 0x0001);
-        put_u2(methods, utf8(name));
-        put_u2(methods, utf8(desc));
-        put_u2(methods, 1);
-        put_u2(methods, utf8("Code"));
-        put_u4(methods, static_cast<uint32_t>(12 + code.size()));
-        put_u2(methods, max_stack);
-        put_u2(methods, max_locals);
-        put_u4(methods, static_cast<uint32_t>(code.size()));
-        methods.insert(methods.end(), code.begin(), code.end());
-        put_u2(methods, 0);
-        put_u2(methods, 0);
-        method_count++;
-    }
-
-    std::vector<uint8_t> finish(uint16_t this_class, uint16_t super_class) {
-        std::vector<uint8_t> bytes;
-        put_u4(bytes, 0xCAFEBABE);
-        put_u4(bytes, 0x00000034);
-        put_u2(bytes, pool_count);
-        bytes.insert(bytes.end(), pool.begin(), pool.end());
-        put_u2(bytes, 0x0021);
-        put_u2(bytes, this_class);
-        put_u2(bytes, super_class);
-        put_u2(bytes, 0);
-        put_u2(bytes, 0);
-        put_u2(bytes, method_count);
-        bytes.insert(bytes.end(), methods.begin(), methods.end());
-        put_u2(bytes, 0);
-
-        return bytes;
-    }
-
-private:
-    std::vector<uint8_t> pool;
-    std::vector<uint8_t> methods;
-    uint16_t pool_count = 1;
-    uint16_t method_count = 0;
-};
 }
 
 Input& Input::instance() {
@@ -680,16 +596,13 @@ void Input::init_jni(JNIEnv* env) {
 
     jclass parent =
         names.screen_class && names.draw_screen_name && names.pause_game_name ? names.find_class(env, names.screen_class) : nullptr;
-    jclass class_class = env->FindClass("java/lang/Class");
-    jmethodID get_loader = parent ? jni_util::method_id(env, class_class, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
-    jobject loader = get_loader ? env->CallObjectMethod(parent, get_loader) : nullptr;
-    loader = jni_util::clear(env) ? nullptr : loader;
+    jobject loader = parent ? jni_util::class_loader(env, parent) : nullptr;
     jclass loader_class = loader ? env->GetObjectClass(loader) : nullptr;
     jmethodID load_class = jni_util::method_id(env, loader_class, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
     jstring screen_name = env->NewStringUTF(kScreenClassName);
     jclass screen_class = load_class ? static_cast<jclass>(env->CallObjectMethod(loader, load_class, screen_name)) : nullptr;
     screen_class = jni_util::clear(env) ? nullptr : screen_class;
-    jni_util::drop(env, {screen_name, loader_class, class_class});
+    jni_util::drop(env, {screen_name, loader_class});
 
     if(!loader) {
         wraith_log << "[Wraith] Screen names missing, skipping screen setup" << std::endl;
@@ -699,7 +612,7 @@ void Input::init_jni(JNIEnv* env) {
     }
 
     std::string screen = names.screen_class;
-    ClassWriter writer;
+    class_patch::ClassWriter writer;
     uint16_t this_class = writer.class_ref(kScreenClassName);
     uint16_t super_class = writer.class_ref(screen);
     uint16_t super_ctor = writer.method_ref(super_class, "<init>", "()V");

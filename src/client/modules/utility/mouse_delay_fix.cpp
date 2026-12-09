@@ -120,16 +120,9 @@ bool pick_get_look(jclass living_class, jclass entity_class) {
 }
 
 bool visible_from(JNIEnv* env, jclass owner, jclass target, const std::string& name) {
-    jclass class_class = env->FindClass("java/lang/Class");
-    jmethodID get_loader = env->GetMethodID(class_class, "getClassLoader", "()Ljava/lang/ClassLoader;");
-    jmethodID for_name = env->GetStaticMethodID(class_class, "forName", "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
-    std::string dotted = name;
-    std::replace(dotted.begin(), dotted.end(), '/', '.');
-    jobject loader = env->CallObjectMethod(owner, get_loader);
-    jstring text = env->NewStringUTF(dotted.c_str());
-    jobject found = env->CallStaticObjectMethod(class_class, for_name, text, JNI_FALSE, loader);
-    bool same = !jni_util::clear(env) && found && env->IsSameObject(found, target);
-    jni_util::drop(env, {found, text, loader, class_class});
+    jclass found = jni_util::load_class(env, owner, name);
+    bool same = found && env->IsSameObject(found, target);
+    jni_util::drop(env, {found});
 
     return same;
 }
@@ -189,32 +182,12 @@ std::vector<unsigned char> patch_get_look(const unsigned char* data, size_t leng
         return {};
     }
 
-    std::vector<unsigned char> pool;
-    uint16_t next = info.pool_count;
-    auto add_utf8 = [&](const std::string& text) {
-        pool.push_back(1);
-        class_patch::put_u2(pool, static_cast<uint16_t>(text.size()));
-        pool.insert(pool.end(), text.begin(), text.end());
-
-        return next++;
-    };
-    auto add_ref = [&](uint8_t tag, uint16_t first, int second) {
-        pool.push_back(tag);
-        class_patch::put_u2(pool, first);
-
-        if(second >= 0) {
-            class_patch::put_u2(pool, static_cast<uint16_t>(second));
-        }
-
-        return next++;
-    };
-
-    uint16_t player_ref = add_ref(7, add_utf8(player_name), -1);
-    uint16_t entity_ref = add_ref(7, add_utf8(entity_name), -1);
-    uint16_t name_and_type = add_ref(12, add_utf8(look_name), add_utf8(look_sig));
-    uint16_t super_look = add_ref(10, entity_ref, name_and_type);
+    class_patch::ClassWriter pool(info.pool_count);
+    uint16_t player_ref = pool.class_ref(player_name);
+    uint16_t entity_ref = pool.class_ref(entity_name);
+    uint16_t super_look = pool.method_ref(entity_ref, look_name, look_sig);
     auto stack_map_name = std::find(info.strings.begin(), info.strings.end(), "StackMapTable");
-    uint16_t stack_map_index = stack_map_name != info.strings.end() ? static_cast<uint16_t>(stack_map_name - info.strings.begin()) : add_utf8("StackMapTable");
+    uint16_t stack_map_index = stack_map_name != info.strings.end() ? static_cast<uint16_t>(stack_map_name - info.strings.begin()) : pool.utf8("StackMapTable");
 
     size_t pos = code_pos + 6;
     uint32_t code_length = class_patch::read_u4(data, pos + 4);
@@ -276,15 +249,14 @@ std::vector<unsigned char> patch_get_look(const unsigned char* data, size_t leng
         body.insert(body.end(), old_frames.begin(), old_frames.end());
     }
 
+    size_t shift = pool.pool_size();
     size_t code_end = code_pos + 6 + class_patch::read_u4(data, code_pos + 2);
-    std::vector<unsigned char> result(data, data + 8);
-    class_patch::put_u2(result, next);
-    result.insert(result.end(), data + 10, data + info.pool_end);
-    result.insert(result.end(), pool.begin(), pool.end());
-    result.insert(result.end(), data + info.pool_end, data + code_pos + 2);
-    class_patch::put_u4(result, static_cast<uint32_t>(body.size()));
-    result.insert(result.end(), body.begin(), body.end());
-    result.insert(result.end(), data + code_end, data + length);
+    std::vector<unsigned char> sized;
+    class_patch::put_u4(sized, static_cast<uint32_t>(body.size()));
+    sized.insert(sized.end(), body.begin(), body.end());
+    std::vector<unsigned char> result = pool.extend(data, length, info);
+    result.erase(result.begin() + code_pos + 2 + shift, result.begin() + code_end + shift);
+    result.insert(result.begin() + code_pos + 2 + shift, sized.begin(), sized.end());
 
     return result;
 }

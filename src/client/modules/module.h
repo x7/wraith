@@ -62,7 +62,8 @@ struct Module {
 
 Setting make_toggle(const std::string& name, bool on);
 Setting make_mode(const std::string& name, const std::vector<std::string>& modes);
-Setting make_range(const std::string& name, float low, float high, float min, float max);
+Setting make_slider(const std::string& name, float value, float min, float max, float step = 1.0f);
+Setting make_range(const std::string& name, float low, float high, float min, float max, float step = 1.0f);
 float random_between(float low, float high);
 float random_gaussian(float mean, float spread);
 float random_in_range(const Setting& range);

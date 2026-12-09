@@ -1,5 +1,7 @@
 #include "jni_util.h"
 
+#include <algorithm>
+
 namespace wraith::jni_util {
 namespace {
 jvmtiEnv* cached_jvmti = nullptr;
@@ -142,5 +144,27 @@ std::string class_name(jvmtiEnv* jvmti, jclass cls) {
     }
 
     return strip_sig(take(jvmti, sig).c_str());
+}
+
+jobject class_loader(JNIEnv* env, jclass cls) {
+    jclass class_class = env->FindClass("java/lang/Class");
+    jmethodID get_loader = method_id(env, class_class, "getClassLoader", "()Ljava/lang/ClassLoader;");
+    jobject loader = get_loader ? env->CallObjectMethod(cls, get_loader) : nullptr;
+    env->DeleteLocalRef(class_class);
+
+    return clear(env) ? nullptr : loader;
+}
+
+jclass load_class(JNIEnv* env, jclass owner, const std::string& name) {
+    jclass class_class = env->FindClass("java/lang/Class");
+    jmethodID for_name = env->GetStaticMethodID(class_class, "forName", "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
+    std::string dotted = name;
+    std::replace(dotted.begin(), dotted.end(), '/', '.');
+    jobject loader = class_loader(env, owner);
+    jstring text = env->NewStringUTF(dotted.c_str());
+    jobject found = env->CallStaticObjectMethod(class_class, for_name, text, JNI_FALSE, loader);
+    drop(env, {text, loader, class_class});
+
+    return clear(env) ? nullptr : static_cast<jclass>(found);
 }
 }

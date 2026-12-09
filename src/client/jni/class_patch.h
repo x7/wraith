@@ -12,6 +12,36 @@ struct ClassInfo {
     uint16_t pool_count = 0;
     size_t pool_end = 0;
     std::vector<std::string> strings;
+    std::vector<size_t> offsets;
+};
+
+class ClassWriter {
+public:
+    explicit ClassWriter(uint16_t first_index = 1);
+
+    uint16_t utf8(const std::string& text);
+    uint16_t class_ref(const std::string& name);
+    uint16_t method_ref(uint16_t owner, const std::string& name, const std::string& desc);
+    uint16_t field_ref(uint16_t owner, const std::string& name, const std::string& desc);
+    void add_field(const std::string& name, const std::string& desc, uint16_t access);
+    void add_method(const std::string& name, const std::string& desc, uint16_t max_stack, uint16_t max_locals,
+        const std::vector<uint8_t>& code, uint16_t access = 0x0001);
+    std::vector<uint8_t> finish(uint16_t this_class, uint16_t super_class);
+    std::vector<uint8_t> extend(const unsigned char* data, size_t length, const ClassInfo& info) const;
+
+    size_t pool_size() const {
+        return pool.size();
+    }
+
+private:
+    uint16_t member_ref(uint8_t tag, uint16_t owner, const std::string& name, const std::string& desc);
+
+    std::vector<uint8_t> pool;
+    std::vector<uint8_t> fields;
+    std::vector<uint8_t> methods;
+    uint16_t pool_count;
+    uint16_t field_count = 0;
+    uint16_t method_count = 0;
 };
 
 uint16_t read_u2(const unsigned char* data, size_t pos);
@@ -19,7 +49,9 @@ uint32_t read_u4(const unsigned char* data, size_t pos);
 void put_u2(std::vector<unsigned char>& out, uint16_t value);
 void put_u4(std::vector<unsigned char>& out, uint32_t value);
 
+size_t read_pool(const unsigned char* data, size_t pos, uint16_t count, ClassInfo& info);
 size_t find_code(const unsigned char* data, const std::string& name, const std::string& sig, ClassInfo& info);
+size_t instruction_length(const unsigned char* code, size_t pc);
 
 jvmtiEnv* create(JNIEnv* env, jvmtiEventClassFileLoadHook hook);
 bool retransform(JNIEnv* env, jvmtiEnv* jvmti, jclass cls);

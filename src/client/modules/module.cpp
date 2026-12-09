@@ -33,7 +33,14 @@ Setting make_mode(const std::string& name, const std::vector<std::string>& modes
     return setting;
 }
 
-Setting make_range(const std::string& name, float low, float high, float min, float max) {
+Setting make_slider(const std::string& name, float value, float min, float max, float step) {
+    Setting setting = make_range(name, value, value, min, max, step);
+    setting.type = SettingType::Slider;
+
+    return setting;
+}
+
+Setting make_range(const std::string& name, float low, float high, float min, float max, float step) {
     Setting setting;
     setting.name = name;
     setting.type = SettingType::Range;
@@ -41,6 +48,7 @@ Setting make_range(const std::string& name, float low, float high, float min, fl
     setting.high_val = high;
     setting.min_val = min;
     setting.max_val = max;
+    setting.step = step;
 
     return setting;
 }

@@ -38,17 +38,21 @@ endif()
 
 set(CLIENT_SOURCES
     entry.cpp
+    audio/click_sound.cpp
     jni/game.cpp
     jni/mc_mappings.cpp
     jni/jni_util.cpp
     jni/class_patch.cpp
+    jni/mouse_over_patch.cpp
     hooks/hook.cpp
     hooks/gl_util.cpp
     hooks/gl_hook.cpp
     hooks/focus.cpp
     config/config_manager.cpp
     modules/module.cpp
+    modules/combat/hitboxes.cpp
     modules/combat/left_clicker.cpp
+    modules/combat/reach.cpp
     modules/combat/right_clicker.cpp
     modules/movement/instant_stop.cpp
     modules/movement/no_jump_delay.cpp
@@ -79,6 +83,7 @@ target_include_directories(wraith-client PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${JNI_INCLUDE_DIRS}
     ${X11_INCLUDE_DIR}
+    ${miniaudio_SOURCE_DIR}
 )
 
 target_compile_options(wraith-client PRIVATE -fno-omit-frame-pointer)
@@ -92,7 +97,7 @@ target_link_libraries(wraith-client PRIVATE
 
 if(APPLE)
     target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl2.cpp)
-    target_link_libraries(wraith-client PRIVATE "-framework Cocoa" "-framework OpenGL")
+    target_link_libraries(wraith-client PRIVATE "-framework Cocoa" "-framework OpenGL" "-framework CoreAudio" "-framework AudioToolbox")
     target_compile_definitions(imgui PRIVATE GL_SILENCE_DEPRECATION)
 endif()
 if(NOT JNI_INCLUDE_DIRS)
