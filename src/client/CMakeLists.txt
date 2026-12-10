@@ -71,6 +71,7 @@ set(CLIENT_SOURCES
     modules/combat/weapons.cpp
     modules/movement/fast_accel.cpp
     modules/movement/instant_stop.cpp
+    modules/movement/inventory_walk.cpp
     modules/movement/keep_sprint.cpp
     modules/movement/no_jump_delay.cpp
     modules/movement/no_slow.cpp
@@ -95,11 +96,14 @@ set(CLIENT_SOURCES
     modules/visuals/anti_debuff.cpp
     modules/visuals/block_esp.cpp
     modules/visuals/chest_esp.cpp
+    modules/visuals/esp_box.cpp
     modules/visuals/trajectories.cpp
     modules/visuals/nametags.cpp
     modules/visuals/chams.cpp
+    modules/visuals/freecam.cpp
     modules/visuals/freelook.cpp
     modules/visuals/gui.cpp
+    modules/visuals/item_esp.cpp
     modules/visuals/module_list.cpp
     modules/visuals/no_hurt_cam.cpp
     modules/visuals/notifications.cpp

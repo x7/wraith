@@ -751,6 +751,12 @@ void Input::set_keybind_down(JNIEnv* env, jobject binding, bool down) {
     }
 }
 
+void Input::clear_presses(JNIEnv* env, jobject binding) {
+    if(keybind_press_time_fid) {
+        env->SetIntField(binding, keybind_press_time_fid, 0);
+    }
+}
+
 void Input::release_keybind(JNIEnv* env, const std::string& description) {
     jobject binding = keybind(description);
 

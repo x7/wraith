@@ -37,6 +37,13 @@ jmethodID get_short_mid = nullptr;
 jstring id_key = nullptr;
 jstring lvl_key = nullptr;
 
+jclass item_entity = nullptr;
+jmethodID entity_stack_mid = nullptr;
+std::vector<jclass> not_items;
+
+bool name_resolved = false;
+jmethodID name_mid = nullptr;
+
 std::string return_type(const std::string& sig) {
     return sig.substr(sig.find(')') + 1);
 }
@@ -317,6 +324,89 @@ void resolve_enchants(JNIEnv* env, jobject stack) {
     jni_util::drop(env, {lvl_text, id_text, stack_class});
     wraith_log << "[Wraith] Enchant levels: " << (ench_list_mid != nullptr) << std::endl;
 }
+
+bool has_text_field(JNIEnv* env, jclass cls) {
+    for(const jni_util::FieldInfo& field : jni_util::fields_of(jni_util::jvmti(env), cls)) {
+        if(!(field.mods & jni_util::kStatic) && field.sig == "Ljava/lang/String;") {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool learn_item_entity(JNIEnv* env, jclass cls) {
+    jmethodID getter = method_where(env, cls, is_sig, "()" + stack_desc);
+    bool found = getter && method_where(env, cls, is_sig, "(" + stack_desc + ")V") && has_text_field(env, cls);
+
+    if(found) {
+        item_entity = static_cast<jclass>(env->NewGlobalRef(cls));
+        entity_stack_mid = getter;
+        wraith_log << "[Wraith] Dropped items: 1" << std::endl;
+    }
+
+    return found;
+}
+
+bool known_other(JNIEnv* env, jclass cls) {
+    for(jclass other : not_items) {
+        if(env->IsSameObject(other, cls)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void learn_from(JNIEnv* env, jobject entity) {
+    jclass cls = env->GetObjectClass(entity);
+    bool found = false;
+
+    if(!known_other(env, cls)) {
+        jni_util::walk_hierarchy(env, cls, [&](jclass current) {
+            found = learn_item_entity(env, current);
+
+            return found;
+        });
+    }
+
+    if(!found && !known_other(env, cls)) {
+        not_items.push_back(static_cast<jclass>(env->NewGlobalRef(cls)));
+    }
+
+    env->DeleteLocalRef(cls);
+}
+
+bool reads_name(const std::vector<class_patch::Instruction>& code) {
+    for(const class_patch::Instruction& ins : code) {
+        bool named = (ins.op == 0x12 || ins.op == 0x13) && ins.name == "Name";
+        bool checks_tag = ins.op == 0xB6 && ins.desc == "(Ljava/lang/String;I)Z";
+
+        if(named || checks_tag) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void resolve_name(JNIEnv* env, jobject stack) {
+    name_resolved = true;
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    jclass stack_class = env->GetObjectClass(stack);
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, stack_class)) {
+        bool candidate = method.sig == "()Ljava/lang/String;" && !(method.mods & (jni_util::kNoBody | jni_util::kStatic));
+
+        if(candidate && reads_name(class_patch::live_code(jvmti, stack_class, method.id))) {
+            name_mid = method.id;
+            break;
+        }
+    }
+
+    env->DeleteLocalRef(stack_class);
+    wraith_log << "[Wraith] Item names: " << (name_mid != nullptr) << std::endl;
+}
 }
 
 bool ready(JNIEnv* env, jobject player) {
@@ -420,5 +510,35 @@ int enchant_level(JNIEnv* env, jobject stack, int id) {
     jni_util::clear(env);
 
     return 0;
+}
+
+jobject dropped_stack(JNIEnv* env, jobject player, jobject entity) {
+    if(!entity || !ready(env, player) || player::is_living(env, entity)) {
+        return nullptr;
+    }
+
+    if(!item_entity) {
+        learn_from(env, entity);
+    }
+
+    if(!item_entity || !env->IsInstanceOf(entity, item_entity)) {
+        return nullptr;
+    }
+
+    jobject stack = env->CallObjectMethod(entity, entity_stack_mid);
+
+    return jni_util::clear(env) ? nullptr : stack;
+}
+
+std::string display_name(JNIEnv* env, jobject stack) {
+    if(!name_resolved && stack) {
+        resolve_name(env, stack);
+    }
+
+    jobject text = stack && name_mid ? env->CallObjectMethod(stack, name_mid) : nullptr;
+    std::string name = !jni_util::clear(env) ? jni_util::to_string(env, text) : "";
+    jni_util::drop(env, {text});
+
+    return name;
 }
 }

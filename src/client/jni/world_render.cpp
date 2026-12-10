@@ -91,6 +91,7 @@ bool clear_live = false;
 bool overlay_drawn = false;
 ClearFn real_clear = nullptr;
 std::vector<Overlay> overlays;
+std::vector<FrameStart> frame_starts;
 Gl gl;
 jvmtiEnv* patcher = nullptr;
 jclass helper = nullptr;
@@ -98,6 +99,7 @@ jclass forge_client = nullptr;
 jmethodID forge_pass = nullptr;
 jfieldID pos_fid[3] = {};
 jfieldID prev_fid[3] = {};
+jfieldID last_fid[3] = {};
 std::string helper_name;
 std::string entity_check;
 std::vector<std::string> viewer_chain;
@@ -192,16 +194,35 @@ std::vector<std::string> distance_fields(const std::vector<class_patch::Instruct
     return names;
 }
 
-void collect_prev(const std::vector<class_patch::Instruction>& code, const std::string& owner, const std::vector<std::string>& pos,
-    std::vector<std::string>& prev) {
+void collect_after(const std::vector<class_patch::Instruction>& code, const std::string& owner, const std::vector<std::string>& from,
+    std::vector<std::string>& after) {
     for(size_t i = 0; i + 2 < code.size(); i++) {
-        auto axis = std::find(pos.begin(), pos.end(), code[i].name);
+        auto axis = std::find(from.begin(), from.end(), code[i].name);
         size_t next = code[i + 1].op == 0x5D ? i + 2 : i + 1;
-        bool pair = code[i].op == 0xB5 && code[i].owner == owner && axis != pos.end() && code[next].op == 0xB5 && code[next].owner == owner;
+        bool pair = code[i].op == 0xB5 && code[i].owner == owner && axis != from.end() && code[next].op == 0xB5 && code[next].owner == owner;
 
-        if(pair && code[next].desc == "D" && prev[axis - pos.begin()].empty()) {
-            prev[axis - pos.begin()] = code[next].name;
+        if(pair && code[next].desc == "D" && after[axis - from.begin()].empty()) {
+            after[axis - from.begin()] = code[next].name;
         }
+    }
+}
+
+std::vector<std::string> chained(jclass entity, const std::vector<std::string>& from) {
+    std::string owner = jni_util::class_name(patcher, entity);
+    std::vector<std::string> after(3);
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, entity)) {
+        if(!(method.mods & jni_util::kNoBody)) {
+            collect_after(class_patch::live_code(patcher, entity, method.id), owner, from, after);
+        }
+    }
+
+    return after;
+}
+
+void learn_fields(JNIEnv* env, jclass entity, const std::vector<std::string>& names, jfieldID out[3]) {
+    for(int k = 0; k < 3; k++) {
+        out[k] = names[k].empty() ? nullptr : jni_util::field_id(env, entity, names[k].c_str(), "D");
     }
 }
 
@@ -215,7 +236,6 @@ bool learn_positions(JNIEnv* env, jclass entity) {
     std::string owner = jni_util::class_name(patcher, entity);
     std::vector<jni_util::MethodInfo> methods = jni_util::methods_of(patcher, entity);
     std::vector<std::string> pos;
-    std::vector<std::string> prev(3);
 
     for(const jni_util::MethodInfo& method : methods) {
         if(pos.size() != 3 && method.sig == "(DDD)D" && !(method.mods & jni_util::kNoBody)) {
@@ -227,16 +247,10 @@ bool learn_positions(JNIEnv* env, jclass entity) {
         return false;
     }
 
-    for(const jni_util::MethodInfo& method : methods) {
-        if(!(method.mods & jni_util::kNoBody)) {
-            collect_prev(class_patch::live_code(patcher, entity, method.id), owner, pos, prev);
-        }
-    }
-
-    for(int k = 0; k < 3; k++) {
-        pos_fid[k] = jni_util::field_id(env, entity, pos[k].c_str(), "D");
-        prev_fid[k] = prev[k].empty() ? nullptr : jni_util::field_id(env, entity, prev[k].c_str(), "D");
-    }
+    std::vector<std::string> prev = chained(entity, pos);
+    learn_fields(env, entity, pos, pos_fid);
+    learn_fields(env, entity, prev, prev_fid);
+    learn_fields(env, entity, chained(entity, prev), last_fid);
 
     return all_found(pos_fid) && all_found(prev_fid);
 }
@@ -426,6 +440,11 @@ void draw_overlays() {
 void hooked_clear(unsigned mask) {
     bool depth_only = (mask & kDepthClear) && !(mask & kColorClear);
     overlay_drawn = (mask & kColorClear) ? false : overlay_drawn;
+    JNIEnv* env = (mask & kColorClear) && !frame_starts.empty() ? Game::instance().env() : nullptr;
+
+    for(FrameStart fn : env ? frame_starts : std::vector<FrameStart>()) {
+        fn(env);
+    }
 
     if(depth_only && !overlay_drawn && can_draw_overlay()) {
         overlay_drawn = true;
@@ -508,13 +527,8 @@ bool hook_lwjgl2(JNIEnv* env) {
 
     return ok;
 }
-}
 
-bool overlay(JNIEnv* env, Overlay fn) {
-    if(std::find(overlays.begin(), overlays.end(), fn) == overlays.end()) {
-        overlays.push_back(fn);
-    }
-
+bool hook_clear(JNIEnv* env) {
     if(!clear_tried) {
         clear_tried = true;
         clear_live = hook_lwjgl3(env) || hook_lwjgl2(env);
@@ -522,6 +536,23 @@ bool overlay(JNIEnv* env, Overlay fn) {
     }
 
     return clear_live;
+}
+}
+
+bool overlay(JNIEnv* env, Overlay fn) {
+    if(std::find(overlays.begin(), overlays.end(), fn) == overlays.end()) {
+        overlays.push_back(fn);
+    }
+
+    return hook_clear(env);
+}
+
+bool frame_start(JNIEnv* env, FrameStart fn) {
+    if(std::find(frame_starts.begin(), frame_starts.end(), fn) == frame_starts.end()) {
+        frame_starts.push_back(fn);
+    }
+
+    return hook_clear(env);
 }
 
 bool hud_covered(JNIEnv* env) {
@@ -540,6 +571,10 @@ bool ready(JNIEnv* env, Draw draw) {
     return start(env);
 }
 
+bool prepare(JNIEnv* env) {
+    return start(env);
+}
+
 bool position(JNIEnv* env, jobject entity, float partial, double out[3]) {
     if(!pos_fid[0] || !entity) {
         return false;
@@ -551,6 +586,16 @@ bool position(JNIEnv* env, jobject entity, float partial, double out[3]) {
     }
 
     return true;
+}
+
+void place(JNIEnv* env, jobject entity, const double pos[3]) {
+    const jfieldID* groups[] = {pos_fid, prev_fid, last_fid};
+
+    for(const jfieldID* fids : groups) {
+        for(int k = 0; k < 3 && fids[k]; k++) {
+            env->SetDoubleField(entity, fids[k], pos[k]);
+        }
+    }
 }
 
 bool shown_bounds(JNIEnv* env, jobject entity, float partial, double min[3], double max[3]) {

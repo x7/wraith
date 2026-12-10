@@ -14,11 +14,15 @@ struct View {
 
 using Draw = void (*)(JNIEnv* env, const View& view);
 using Overlay = void (*)(ImDrawList* draw_list);
+using FrameStart = void (*)(JNIEnv* env);
 
 bool ready(JNIEnv* env, Draw draw);
+bool prepare(JNIEnv* env);
 bool overlay(JNIEnv* env, Overlay fn);
+bool frame_start(JNIEnv* env, FrameStart fn);
 bool hud_covered(JNIEnv* env);
 bool position(JNIEnv* env, jobject entity, float partial, double out[3]);
+void place(JNIEnv* env, jobject entity, const double pos[3]);
 bool shown_bounds(JNIEnv* env, jobject entity, float partial, double min[3], double max[3]);
 bool project(const double point[3], float& x, float& y);
 bool eye(double out[3]);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <jni.h>
+#include <string>
 
 namespace wraith::inventory {
 constexpr int kPlayerSlots = 36;
@@ -23,4 +24,6 @@ jobject slot_stack(JNIEnv* env, jobject container, int slot);
 bool click(JNIEnv* env, jobject player, jobject container, int slot, int button, Click mode);
 bool close(JNIEnv* env, jobject player);
 int enchant_level(JNIEnv* env, jobject stack, int id);
+jobject dropped_stack(JNIEnv* env, jobject player, jobject entity);
+std::string display_name(JNIEnv* env, jobject stack);
 }

@@ -4,6 +4,7 @@
 
 #include <imgui.h>
 #include <string>
+#include <vector>
 
 namespace wraith {
 namespace theme {
@@ -60,6 +61,15 @@ ImU32 with_alpha(ImU32 color, float alpha);
 ImU32 distance_color(float dist);
 ImU32 health_color(float pct);
 ImU32 mc_color(char code, ImU32 fallback);
+
+struct Span {
+    std::string text;
+    ImU32 color;
+};
+
+std::vector<Span> parse_spans(const std::string& text, ImU32 fallback);
+float spans_width(ImFont* font, float size, const std::vector<Span>& spans);
+float draw_spans(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, const std::vector<Span>& spans, float alpha);
 ImU32 team_color(char code);
 void scale_vertices(ImDrawList* draw_list, int start, ImVec2 pivot, float scale);
 void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, const char* text);

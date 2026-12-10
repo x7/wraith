@@ -138,6 +138,67 @@ ImU32 mc_color(char code, ImU32 fallback) {
     return idx == std::string::npos ? 0 : IM_COL32(colors[idx][0], colors[idx][1], colors[idx][2], 255);
 }
 
+namespace {
+size_t code_at(const std::string& text, size_t pos) {
+    bool utf = static_cast<uint8_t>(text[pos]) == 0xC2 && pos + 1 < text.size() && static_cast<uint8_t>(text[pos + 1]) == 0xA7;
+
+    if(utf) {
+        return 2;
+    }
+
+    return static_cast<uint8_t>(text[pos]) == 0xA7 ? 1 : 0;
+}
+}
+
+std::vector<Span> parse_spans(const std::string& text, ImU32 fallback) {
+    std::vector<Span> spans;
+    Span cur = {"", fallback};
+
+    for(size_t pos = 0; pos < text.size(); pos++) {
+        size_t skip = code_at(text, pos);
+
+        if(!skip) {
+            cur.text.push_back(text[pos]);
+            continue;
+        }
+
+        ImU32 next = pos + skip < text.size() ? mc_color(text[pos + skip], fallback) : 0;
+        pos += skip;
+
+        if(next && !cur.text.empty()) {
+            spans.push_back(cur);
+            cur.text.clear();
+        }
+
+        cur.color = next ? next : cur.color;
+    }
+
+    if(!cur.text.empty()) {
+        spans.push_back(cur);
+    }
+
+    return spans;
+}
+
+float spans_width(ImFont* font, float size, const std::vector<Span>& spans) {
+    float width = 0.0f;
+
+    for(const Span& span : spans) {
+        width += font->CalcTextSizeA(size, FLT_MAX, 0.0f, span.text.c_str()).x;
+    }
+
+    return width;
+}
+
+float draw_spans(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, const std::vector<Span>& spans, float alpha) {
+    for(const Span& span : spans) {
+        draw_list->AddText(font, size, pos, with_alpha(span.color, alpha), span.text.c_str());
+        pos.x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, span.text.c_str()).x;
+    }
+
+    return pos.x;
+}
+
 ImU32 team_color(char code) {
     ImU32 color = code ? mc_color(code, 0) : 0;
 

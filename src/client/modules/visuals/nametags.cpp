@@ -48,11 +48,6 @@ enum class State {
     Unavailable
 };
 
-struct Span {
-    std::string text;
-    ImU32 color;
-};
-
 struct Icon {
     bool valid = false;
     bool cube = false;
@@ -893,46 +888,6 @@ ImU32 tier(float value, float high, float mid, const ImU32 (&colors)[3]) {
     return value >= mid ? colors[1] : colors[2];
 }
 
-size_t code_at(const std::string& text, size_t pos) {
-    bool utf = static_cast<uint8_t>(text[pos]) == 0xC2 && pos + 1 < text.size() && static_cast<uint8_t>(text[pos + 1]) == 0xA7;
-
-    if(utf) {
-        return 2;
-    }
-
-    return static_cast<uint8_t>(text[pos]) == 0xA7 ? 1 : 0;
-}
-
-std::vector<Span> parse_spans(const std::string& text, ImU32 fallback) {
-    std::vector<Span> spans;
-    Span cur = {"", fallback};
-
-    for(size_t pos = 0; pos < text.size(); pos++) {
-        size_t skip = code_at(text, pos);
-
-        if(!skip) {
-            cur.text.push_back(text[pos]);
-            continue;
-        }
-
-        ImU32 next = pos + skip < text.size() ? mc_color(text[pos + skip], fallback) : 0;
-        pos += skip;
-
-        if(next && !cur.text.empty()) {
-            spans.push_back(cur);
-            cur.text.clear();
-        }
-
-        cur.color = next ? next : cur.color;
-    }
-
-    if(!cur.text.empty()) {
-        spans.push_back(cur);
-    }
-
-    return spans;
-}
-
 ImU32 name_color(player::Kind kind) {
     if(kind == player::Kind::Mob) {
         return IM_COL32(252, 130, 130, 255);
@@ -1128,16 +1083,6 @@ void draw_equipment(ImDrawList* draw_list, ImFont* font, const Tag& tag, const L
     }
 }
 
-float spans_width(ImFont* font, float size, const std::vector<Span>& spans) {
-    float width = 0.0f;
-
-    for(const Span& span : spans) {
-        width += font->CalcTextSizeA(size, FLT_MAX, 0.0f, span.text.c_str()).x;
-    }
-
-    return width;
-}
-
 void draw_tag(ImDrawList* draw_list, ImFont* font, const Tag& tag, float focal) {
     float fade = tag.dist > kFadeStart ? std::clamp(1.0f - (tag.dist - kFadeStart) / (kFadeEnd - kFadeStart), 0.0f, 1.0f) : 1.0f;
     float size = std::clamp(0.24f / std::max(tag.dist, 1.0f) * focal * scale * 0.88f, 9.5f * scale, 36.0f * scale);
@@ -1172,11 +1117,7 @@ void draw_tag(ImDrawList* draw_list, ImFont* font, const Tag& tag, float focal) 
     draw_heart(draw_list, ImVec2(x, std::floor(mid - heart * 0.5f - 0.5f)), heart, fade);
     x += heart + gap;
 
-    for(const Span& span : spans) {
-        draw_list->AddText(font, size, ImVec2(x, text_y), with_alpha(span.color, fade), span.text.c_str());
-        x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, span.text.c_str()).x;
-    }
-
+    x = draw_spans(draw_list, font, size, ImVec2(x, text_y), spans, fade);
     draw_list->AddText(font, layout.numbers, ImVec2(x + gap, num_y), with_alpha(distance_color(tag.dist), fade), dist_buf);
 
     if(!tag.equip.empty()) {
