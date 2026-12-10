@@ -45,6 +45,7 @@ set(CLIENT_SOURCES
     jni/packet_hold.cpp
     jni/class_patch.cpp
     jni/mouse_over_patch.cpp
+    jni/inventory.cpp
     jni/player.cpp
     jni/world_render.cpp
     hooks/hook.cpp
@@ -76,8 +77,12 @@ set(CLIENT_SOURCES
     modules/movement/sprint.cpp
     modules/utility/auto_tool.cpp
     modules/utility/blink.cpp
+    modules/utility/chest_stealer.cpp
     modules/utility/fast_mine.cpp
     modules/utility/fast_place.cpp
+    modules/utility/friends.cpp
+    modules/utility/inventory_manager.cpp
+    modules/utility/items.cpp
     modules/utility/fake_lag.cpp
     modules/utility/item_use_fix.cpp
     modules/utility/mouse_delay_fix.cpp
@@ -96,6 +101,7 @@ set(CLIENT_SOURCES
     modules/visuals/module_list.cpp
     modules/visuals/no_hurt_cam.cpp
     modules/visuals/notifications.cpp
+    modules/visuals/player_esp.cpp
     modules/visuals/pointers.cpp
     input/input.cpp
 )

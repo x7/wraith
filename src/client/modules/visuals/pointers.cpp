@@ -8,7 +8,6 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -78,12 +77,6 @@ constexpr ImU32 kShadow = IM_COL32(0, 0, 0, 200);
 constexpr ImU32 kLabel = IM_COL32(255, 255, 255, 255);
 constexpr float kNotch = 0.4f;
 constexpr float kLabelGap = 3.0f;
-constexpr ImU32 kTeamColors[16] = {
-    IM_COL32(0, 0, 0, 230), IM_COL32(0, 0, 170, 230), IM_COL32(0, 170, 0, 230), IM_COL32(0, 170, 170, 230),
-    IM_COL32(170, 0, 0, 230), IM_COL32(170, 0, 170, 230), IM_COL32(255, 170, 0, 230), IM_COL32(170, 170, 170, 230),
-    IM_COL32(85, 85, 85, 230), IM_COL32(85, 85, 255, 230), IM_COL32(85, 255, 85, 230), IM_COL32(85, 255, 255, 230),
-    IM_COL32(255, 85, 85, 230), IM_COL32(255, 85, 255, 230), IM_COL32(255, 255, 85, 230), IM_COL32(255, 255, 255, 230),
-};
 
 std::vector<Pointer> pointers;
 bool fresh = false;
@@ -91,16 +84,6 @@ bool active = false;
 bool overlay_live = false;
 bool covered = false;
 Options options;
-
-ImU32 team_color(JNIEnv* env, jobject entity) {
-    char code = player::team_colour(env, entity);
-
-    if(!code) {
-        return kTeamColors[15];
-    }
-
-    return kTeamColors[std::isdigit(static_cast<unsigned char>(code)) ? code - '0' : code - 'a' + 10];
-}
 
 bool wanted(JNIEnv* env, jobject self, jobject entity) {
     float hp = 0.0f;
@@ -133,7 +116,7 @@ void add_pointer(JNIEnv* env, jobject self, jobject entity, const double me[3], 
     }
 
     float angle = static_cast<float>(std::atan2(dz, dx) * kDegrees - 90.0) - yaw;
-    ImU32 color = options.coloring == Coloring::Team ? team_color(env, entity) : distance_color(static_cast<float>(dist));
+    ImU32 color = options.coloring == Coloring::Team ? team_color(player::team_colour(env, entity)) : distance_color(static_cast<float>(dist));
     pointers.push_back({angle, static_cast<float>(dist), color});
 }
 

@@ -101,6 +101,37 @@ ImU32 distance_color(float dist) {
     return dist >= 8.0f ? IM_COL32(255, 205, 55, 255) : IM_COL32(250, 75, 75, 255);
 }
 
+ImU32 health_color(float pct) {
+    pct = std::clamp(pct, 0.0f, 1.0f);
+
+    if(pct > 0.5f) {
+        return mix(IM_COL32(255, 205, 55, 255), IM_COL32(85, 230, 115, 255), (pct - 0.5f) * 2.0f);
+    }
+
+    return mix(IM_COL32(250, 75, 75, 255), IM_COL32(255, 205, 55, 255), pct * 2.0f);
+}
+
+ImU32 mc_color(char code, ImU32 fallback) {
+    static const uint8_t colors[16][3] = {
+        {40, 40, 40}, {0, 0, 170}, {0, 170, 0}, {0, 170, 170}, {170, 0, 0}, {170, 0, 170}, {255, 170, 0}, {170, 170, 170},
+        {85, 85, 85}, {85, 85, 255}, {85, 255, 85}, {85, 255, 255}, {255, 85, 85}, {255, 85, 255}, {255, 255, 85}, {255, 255, 255},
+    };
+    std::string hex = "0123456789abcdef";
+    size_t idx = hex.find(static_cast<char>(std::tolower(static_cast<unsigned char>(code))));
+
+    if(code == 'r' || code == 'R') {
+        return fallback;
+    }
+
+    return idx == std::string::npos ? 0 : IM_COL32(colors[idx][0], colors[idx][1], colors[idx][2], 255);
+}
+
+ImU32 team_color(char code) {
+    ImU32 color = code ? mc_color(code, 0) : 0;
+
+    return color ? color : IM_COL32(255, 255, 255, 255);
+}
+
 void scale_vertices(ImDrawList* draw_list, int start, ImVec2 pivot, float scale) {
     for(int idx = start; idx < draw_list->VtxBuffer.Size; idx++) {
         ImVec2& pos = draw_list->VtxBuffer[idx].pos;

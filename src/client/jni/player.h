@@ -46,6 +46,7 @@ bool is_living(JNIEnv* env, jobject entity);
 Kind kind_of(JNIEnv* env, jobject entity);
 bool kind_wanted(Kind kind, bool mobs, bool animals);
 char team_colour(JNIEnv* env, jobject player);
+std::string name(JNIEnv* env, jobject player);
 bool same_team(JNIEnv* env, jobject player, jobject other);
 jobject world(JNIEnv* env);
 int item_id(JNIEnv* env, jobject item);

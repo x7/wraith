@@ -62,7 +62,6 @@ constexpr unsigned kModelview = 0x0BA6;
 constexpr unsigned kProjection = 0x0BA7;
 constexpr unsigned kViewport = 0x0BA2;
 constexpr unsigned kOffCaps[] = {0x0B50, 0x0B60, 0x0B44, 0x0BC0};
-constexpr int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
 constexpr int kOriginWrites = 3;
 const char* kDrawSig = "(Ljava/lang/Object;F)V";
 const char* kForgeClient = "net/minecraftforge/client/MinecraftForgeClient";
@@ -656,7 +655,7 @@ void box(const double min[3], const double max[3]) {
         corners[i][2] = (i & 4) ? max[2] : min[2];
     }
 
-    for(const auto& edge : kEdges) {
+    for(const auto& edge : kBoxEdges) {
         gl.vertex(corners[edge[0]][0], corners[edge[0]][1], corners[edge[0]][2]);
         gl.vertex(corners[edge[1]][0], corners[edge[1]][1], corners[edge[1]][2]);
     }

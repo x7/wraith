@@ -979,6 +979,17 @@ char team_colour(JNIEnv* env, jobject player) {
     return colour_before(formatted, plain.empty() ? std::string::npos : formatted.find(plain));
 }
 
+std::string name(JNIEnv* env, jobject player) {
+    if(!team_resolved) {
+        resolve_team(env, player);
+    }
+
+    jobject text = plain_name_mid ? env->CallObjectMethod(player, plain_name_mid) : nullptr;
+    std::string plain = jni_util::clear(env) ? "" : jni_util::to_string(env, text);
+    jni_util::drop(env, {text});
+
+    return plain;
+}
 
 bool horizontal_motion(JNIEnv* env, jobject entity, double out[2]) {
     if(!resolve_motion(env, entity)) {

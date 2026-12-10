@@ -2,6 +2,7 @@
 #include "../core/log.h"
 #include "../gui/gui.h"
 #include "../modules/module.h"
+#include "../modules/utility/friends.h"
 #include "../platform/desktop.h"
 
 #include <algorithm>
@@ -33,6 +34,34 @@ void write_setting(std::ostringstream& out, const Setting& setting) {
         out << setting.float_val << ",\n    \"" << setting.name << " Max\": " << setting.high_val;
         break;
     }
+}
+
+std::string friends_json() {
+    std::string out = "[";
+
+    for(const std::string& name : friends::all()) {
+        out += (out.size() > 1 ? ", \"" : "\"") + name + "\"";
+    }
+
+    return out + "]";
+}
+
+std::vector<std::string> parse_friends(const std::string& value) {
+    std::vector<std::string> names;
+    size_t start = value.find('"');
+
+    while(start != std::string::npos) {
+        size_t end = value.find('"', start + 1);
+
+        if(end == std::string::npos) {
+            break;
+        }
+
+        names.push_back(value.substr(start + 1, end - start - 1));
+        start = value.find('"', end + 1);
+    }
+
+    return names;
 }
 
 float snap_slider(const Setting& setting, float value) {
@@ -189,6 +218,7 @@ bool ConfigManager::save(const std::string& name) {
 
     out << (first ? "" : ",\n") << "  \"gui_x\": " << Gui::instance().position().x;
     out << ",\n  \"gui_y\": " << Gui::instance().position().y;
+    out << ",\n  \"friends\": " << friends_json();
     out << "\n}\n";
 
     std::ofstream file(profile_path(name));
@@ -238,6 +268,11 @@ bool ConfigManager::load(const std::string& name) {
                 stale++;
             }
 
+            continue;
+        }
+
+        if(!in_module && key == "friends") {
+            friends::replace(parse_friends(value));
             continue;
         }
 

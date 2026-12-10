@@ -99,6 +99,12 @@ double pool_number(const unsigned char* pool, const ClassInfo& info, uint16_t in
     return value;
 }
 
+std::string pool_string(const unsigned char* pool, const ClassInfo& info, uint16_t index) {
+    size_t pos = info.offsets[index];
+
+    return pool[pos] == 8 ? info.strings[read_u2(pool, pos + 1)] : "";
+}
+
 void read_member(const unsigned char* pool, const ClassInfo& info, uint16_t index, Instruction& ins) {
     uint16_t cls = entry_u2(pool, info, index, 1);
     uint16_t name_and_type = entry_u2(pool, info, index, 3);
@@ -368,6 +374,10 @@ std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info
 
         if(ins.op == 0x14) {
             ins.number = pool_number(pool, info, read_u2(code, pc + 1));
+        }
+
+        if(ins.op == 0x12 || ins.op == 0x13) {
+            ins.name = pool_string(pool, info, ins.op == 0x12 ? code[pc + 1] : read_u2(code, pc + 1));
         }
 
         if(ins.op >= 0xB2 && ins.op <= 0xB9) {

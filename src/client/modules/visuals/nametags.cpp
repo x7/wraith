@@ -137,11 +137,6 @@ const Face kCube[3] = {
     {{0.0f, -0.44f, 0.42f, -0.20f, 0.0f, 0.04f, -0.42f, -0.20f}, 255},
 };
 const char* kHeart[9] = {"..KK.KK..", ".KRRKRRK.", "KRPRRRRRK", "KRRRRRRRK", "KDRRRRRDK", ".KDRRRDK.", "..KDRDK..", "...KDK...", "....K...."};
-const uint8_t kMcColors[16][3] = {
-    {40, 40, 40}, {0, 0, 170}, {0, 170, 0}, {0, 170, 170}, {170, 0, 0}, {170, 0, 170}, {255, 170, 0}, {170, 170, 170},
-    {85, 85, 85}, {85, 85, 255}, {85, 255, 85}, {85, 255, 255}, {255, 85, 85}, {255, 85, 255}, {255, 255, 85}, {255, 255, 255},
-};
-
 const uint16_t kHelmet[10] = {0x0FC, 0x1FE, 0x1FE, 0x1FE, 0x1CE, 0x186, 0x186, 0x000, 0x000, 0x000};
 const uint16_t kChestplate[10] = {0x186, 0x1FE, 0x1FE, 0x1FE, 0x0FC, 0x078, 0x078, 0x000, 0x000, 0x000};
 const uint16_t kLeggings[10] = {0x1FE, 0x1FE, 0x1CE, 0x186, 0x186, 0x186, 0x186, 0x000, 0x000, 0x000};
@@ -896,17 +891,6 @@ ImU32 tier(float value, float high, float mid, const ImU32 (&colors)[3]) {
     }
 
     return value >= mid ? colors[1] : colors[2];
-}
-
-ImU32 mc_color(char code, ImU32 fallback) {
-    std::string hex = "0123456789abcdef";
-    size_t idx = hex.find(static_cast<char>(std::tolower(static_cast<unsigned char>(code))));
-
-    if(code == 'r' || code == 'R') {
-        return fallback;
-    }
-
-    return idx == std::string::npos ? 0 : IM_COL32(kMcColors[idx][0], kMcColors[idx][1], kMcColors[idx][2], 255);
 }
 
 size_t code_at(const std::string& text, size_t pos) {
