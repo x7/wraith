@@ -85,6 +85,14 @@ ImU32 with_alpha(ImU32 color, float alpha) {
     return (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(faded) << IM_COL32_A_SHIFT);
 }
 
+ImU32 distance_color(float dist) {
+    if(dist > 20.0f) {
+        return IM_COL32(85, 230, 115, 255);
+    }
+
+    return dist >= 8.0f ? IM_COL32(255, 205, 55, 255) : IM_COL32(250, 75, 75, 255);
+}
+
 ImVec2 offset(ImVec2 center, float x, float y) {
     return ImVec2(center.x + x, center.y + y);
 }

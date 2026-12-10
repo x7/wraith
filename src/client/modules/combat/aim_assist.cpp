@@ -38,10 +38,13 @@ Module create() {
     module.settings.push_back(make_slider("V Speed", 10.0f, 0.0f, 100.0f, 1.0f));
     module.settings.push_back(fov);
     module.settings.push_back(range);
-    module.settings.push_back(make_toggle("Mobs", false));
-    module.settings.push_back(make_toggle("Animals", false));
+    module.settings.push_back(make_toggle("Invisibles", false));
+    module.settings.push_back(make_toggle("Through Walls", false));
+    module.settings.push_back(make_toggle("Disable while breaking blocks", true));
     module.settings.push_back(make_toggle("Holding Weapon", true));
     module.settings.push_back(make_toggle("Ignore Teammates", true));
+    module.settings.push_back(make_toggle("Animals", false));
+    module.settings.push_back(make_toggle("Mobs", false));
     module.update = update;
 
     return module;
@@ -50,13 +53,25 @@ Module create() {
 RegisterModule registration(create);
 
 struct Aim {
-    float yaw = 0.0f;
+    float yaw_lo = 0.0f;
+    float yaw_hi = 0.0f;
+    float yaw_mid = 0.0f;
     float pitch_top = 0.0f;
     float pitch_bottom = 0.0f;
     float off = 0.0f;
     float dist = 0.0f;
     float hp = 0.0f;
     int hurt = 0;
+};
+
+struct Tuning {
+    float range;
+    float half_fov;
+    bool mobs;
+    bool animals;
+    bool invisibles;
+    bool walls;
+    bool teammates;
 };
 
 struct Candidate {
@@ -80,6 +95,7 @@ using Clock = std::chrono::steady_clock;
 constexpr double kEyeHeight = 1.62;
 constexpr double kSneakDrop = 0.08;
 constexpr double kEdge = 0.1;
+constexpr float kChest = 0.6f;
 constexpr float kPull = 12.0f;
 constexpr float kMaxStep = 0.05f;
 constexpr float kDrift = 3.0f;
@@ -88,6 +104,8 @@ constexpr double kDegrees = 180.0 / 3.14159265358979323846;
 Module* owner = nullptr;
 bool armed = false;
 bool was_armed = false;
+bool click_held = false;
+bool mining = false;
 Clock::time_point last_frame;
 Clock::time_point next_roll;
 float strength = 1.0f;
@@ -101,27 +119,11 @@ float wrap_degrees(float angle) {
     return (angle < 0.0f ? angle + 360.0f : angle) - 180.0f;
 }
 
-bool smooth_bounds(JNIEnv* env, jobject entity, float partial, double min[3], double max[3]) {
-    double now[3];
-    double shown[3];
-
-    if(!player::bounds(env, entity, min, max) || !world_render::position(env, entity, 1.0f, now) || !world_render::position(env, entity, partial, shown)) {
-        return false;
-    }
-
-    for(int k = 0; k < 3; k++) {
-        min[k] += shown[k] - now[k];
-        max[k] += shown[k] - now[k];
-    }
-
-    return true;
-}
-
 bool eye_of(JNIEnv* env, jobject self, float partial, double eye[3]) {
     double min[3];
     double max[3];
 
-    if(!smooth_bounds(env, self, partial, min, max)) {
+    if(!world_render::shown_bounds(env, self, partial, min, max)) {
         return false;
     }
 
@@ -143,31 +145,50 @@ double box_distance(const double eye[3], const double min[3], const double max[3
     return std::sqrt(sum);
 }
 
-bool aim_at(JNIEnv* env, jobject entity, float partial, const double eye[3], float range, Aim& aim) {
+float yaw_to(const double eye[3], double x, double z, float yaw) {
+    return wrap_degrees(static_cast<float>(std::atan2(z - eye[2], x - eye[0]) * kDegrees - 90.0) - yaw);
+}
+
+void yaw_span(const double eye[3], const double min[3], const double max[3], float yaw, Aim& aim) {
+    aim.yaw_lo = 180.0f;
+    aim.yaw_hi = -180.0f;
+
+    for(int corner = 0; corner < 4; corner++) {
+        float off = yaw_to(eye, corner & 1 ? max[0] : min[0], corner & 2 ? max[2] : min[2], yaw);
+        aim.yaw_lo = std::min(aim.yaw_lo, off);
+        aim.yaw_hi = std::max(aim.yaw_hi, off);
+    }
+
+    aim.yaw_mid = yaw_to(eye, (min[0] + max[0]) / 2.0, (min[2] + max[2]) / 2.0, yaw);
+    bool inside = aim.yaw_lo <= 0.0f && aim.yaw_hi >= 0.0f;
+    aim.off = inside ? 0.0f : std::min(std::fabs(aim.yaw_lo), std::fabs(aim.yaw_hi));
+}
+
+bool aim_at(JNIEnv* env, jobject entity, const Tuning& tuning, float partial, const double eye[3], float yaw, Aim& aim) {
     double min[3];
     double max[3];
 
-    if(!smooth_bounds(env, entity, partial, min, max)) {
+    if(!world_render::shown_bounds(env, entity, partial, min, max)) {
         return false;
     }
 
     aim.dist = static_cast<float>(box_distance(eye, min, max));
 
-    if(aim.dist > range) {
+    if(aim.dist > tuning.range) {
         return false;
     }
 
+    yaw_span(eye, min, max, yaw, aim);
     double dx = (min[0] + max[0]) / 2.0 - eye[0];
     double dz = (min[2] + max[2]) / 2.0 - eye[2];
     double flat = std::sqrt(dx * dx + dz * dz);
-    aim.yaw = static_cast<float>(std::atan2(dz, dx) * kDegrees - 90.0);
     aim.pitch_top = static_cast<float>(-std::atan2(max[1] - kEdge - eye[1], flat) * kDegrees);
     aim.pitch_bottom = static_cast<float>(-std::atan2(min[1] + kEdge - eye[1], flat) * kDegrees);
 
-    return true;
+    return aim.off <= tuning.half_fov;
 }
 
-bool valid_target(JNIEnv* env, Module& module, jobject self, jobject entity, Aim& aim) {
+bool valid_target(JNIEnv* env, const Tuning& tuning, jobject self, jobject entity, Aim& aim) {
     float max_hp = 0.0f;
 
     if(!entity || env->IsSameObject(entity, self)) {
@@ -176,7 +197,7 @@ bool valid_target(JNIEnv* env, Module& module, jobject self, jobject entity, Aim
 
     player::Kind kind = player::kind_of(env, entity);
 
-    if(!player::kind_wanted(kind, module.setting("Mobs")->bool_val, module.setting("Animals")->bool_val)) {
+    if(!player::kind_wanted(kind, tuning.mobs, tuning.animals)) {
         return false;
     }
 
@@ -184,17 +205,24 @@ bool valid_target(JNIEnv* env, Module& module, jobject self, jobject entity, Aim
         return false;
     }
 
-    aim.hurt = player::hurt_time(env, entity);
+    if(!tuning.invisibles && player::invisible(env, entity)) {
+        return false;
+    }
 
-    bool check_team = kind == player::Kind::Player && module.setting("Ignore Teammates")->bool_val;
+    aim.hurt = player::hurt_time(env, entity);
+    bool check_team = kind == player::Kind::Player && !tuning.teammates;
 
     return !check_team || !player::same_team(env, self, entity);
+}
+
+bool visible(JNIEnv* env, const Tuning& tuning, jobject self, jobject entity) {
+    return tuning.walls || player::can_see(env, self, entity);
 }
 
 float score(const Aim& aim, Mode mode, Priority priority) {
     float values[] = {aim.hp, static_cast<float>(aim.hurt), aim.dist};
 
-    return mode == Mode::Single ? aim.off : values[static_cast<int>(priority)];
+    return mode == Mode::Single ? std::fabs(aim.yaw_mid) : values[static_cast<int>(priority)];
 }
 
 size_t best_index(const std::vector<Candidate>& candidates, Mode mode, Priority priority) {
@@ -234,22 +262,33 @@ size_t choose(JNIEnv* env, Module& module, const std::vector<Candidate>& candida
     return best;
 }
 
+Tuning read_tuning(Module& module) {
+    Tuning tuning;
+    tuning.range = module.setting("Range")->float_val;
+    tuning.half_fov = module.setting("FOV")->float_val / 2.0f;
+    tuning.mobs = module.setting("Mobs")->bool_val;
+    tuning.animals = module.setting("Animals")->bool_val;
+    tuning.invisibles = module.setting("Invisibles")->bool_val;
+    tuning.walls = module.setting("Through Walls")->bool_val;
+    tuning.teammates = !module.setting("Ignore Teammates")->bool_val;
+
+    return tuning;
+}
+
 bool pick_target(JNIEnv* env, Module& module, jobject self, float partial, float yaw, Aim& best) {
     double eye[3];
     jobject world = eye_of(env, self, partial, eye) ? player::world(env) : nullptr;
     jobjectArray list = world ? player::entities(env, world) : nullptr;
     jsize len = list ? env->GetArrayLength(list) : 0;
-    float range = module.setting("Range")->float_val;
-    float half_fov = module.setting("FOV")->float_val / 2.0f;
+    Tuning tuning = read_tuning(module);
     std::vector<Candidate> candidates;
 
     for(jsize idx = 0; idx < len; idx++) {
         jobject entity = env->GetObjectArrayElement(list, idx);
         Aim aim;
-        bool aimed = valid_target(env, module, self, entity, aim) && aim_at(env, entity, partial, eye, range, aim);
-        aim.off = std::fabs(wrap_degrees(aim.yaw - yaw));
+        bool aimed = valid_target(env, tuning, self, entity, aim) && aim_at(env, entity, tuning, partial, eye, yaw, aim);
 
-        if(aimed && aim.off <= half_fov) {
+        if(aimed && visible(env, tuning, self, entity)) {
             candidates.push_back({entity, aim});
             continue;
         }
@@ -292,6 +331,10 @@ void nudge(JNIEnv* env, jobject self, jfieldID now, jfieldID prev, float step, f
     env->SetFloatField(self, prev, env->GetFloatField(self, prev) + moved - value);
 }
 
+float pitch_center(const Aim& aim) {
+    return aim.pitch_bottom + (aim.pitch_top - aim.pitch_bottom) * kChest;
+}
+
 void turn(JNIEnv* env, Module& module, jobject self, const player::Rotations& rot, float partial, float dt) {
     float yaw = env->GetFloatField(self, rot.fids[player::Yaw]);
     float pitch = env->GetFloatField(self, rot.fids[player::Pitch]);
@@ -301,11 +344,19 @@ void turn(JNIEnv* env, Module& module, jobject self, const player::Rotations& ro
         return;
     }
 
-    float yaw_step = ease(wrap_degrees(aim.yaw - yaw), module.setting("H Speed")->float_val, dt);
-    float pitch_goal = std::clamp(pitch, aim.pitch_top, aim.pitch_bottom);
-    float pitch_step = ease(pitch_goal - pitch, module.setting("V Speed")->float_val, dt);
+    float yaw_step = ease(aim.yaw_mid, module.setting("H Speed")->float_val, dt);
+    float pitch_step = ease(pitch_center(aim) - pitch, module.setting("V Speed")->float_val, dt);
     nudge(env, self, rot.fids[player::Yaw], rot.fids[player::PrevYaw], yaw_step, 0.0f);
     nudge(env, self, rot.fids[player::Pitch], rot.fids[player::PrevPitch], pitch_step, 90.0f);
+}
+
+bool on_block(JNIEnv* env) {
+    Game& game = Game::instance();
+    jobject over = game.mouse_over(env);
+    bool block = over && game.hit_of(env, over) == Hit::Block;
+    jni_util::drop(env, {over});
+
+    return block;
 }
 
 bool clicking(JNIEnv* env) {
@@ -346,11 +397,21 @@ void draw(JNIEnv* env, const world_render::View& view) {
     jni_util::drop(env, {self});
 }
 
+void track_click(JNIEnv* env, Module& module, bool held) {
+    if(held && !click_held) {
+        mining = module.setting("Disable while breaking blocks")->bool_val && on_block(env);
+    }
+
+    click_held = held;
+}
+
 void update(JNIEnv* env, Module& module, bool playing) {
     owner = &module;
-    jobject self = module.enabled && playing && clicking(env) ? Game::instance().local_player(env) : nullptr;
+    bool held = module.enabled && playing && clicking(env);
+    track_click(env, module, held);
+    jobject self = held ? Game::instance().local_player(env) : nullptr;
     bool weapon = self && (!module.setting("Holding Weapon")->bool_val || weapons::holding(env, self));
-    armed = weapon && world_render::ready(env, draw);
+    armed = weapon && !mining && world_render::ready(env, draw);
     jni_util::drop(env, {self});
 }
 }

@@ -1159,7 +1159,6 @@ void draw_tag(ImDrawList* draw_list, ImFont* font, const Tag& tag, float focal) 
     float size = std::clamp(0.24f / std::max(tag.dist, 1.0f) * focal * scale * 0.88f, 9.5f * scale, 36.0f * scale);
     Layout layout = {size, size * 0.86f, size / font->FontSize, {}, {}};
     ImU32 hp_colors[3] = {kGood, kHurt, kLow};
-    ImU32 dist_colors[3] = {IM_COL32(85, 230, 115, 255), IM_COL32(255, 205, 55, 255), IM_COL32(250, 75, 75, 255)};
     char hp_buf[16];
     char dist_buf[16];
     std::snprintf(hp_buf, sizeof(hp_buf), "%d", static_cast<int>(std::round(tag.hp)));
@@ -1194,7 +1193,7 @@ void draw_tag(ImDrawList* draw_list, ImFont* font, const Tag& tag, float focal) 
         x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, span.text.c_str()).x;
     }
 
-    draw_list->AddText(font, layout.numbers, ImVec2(x + gap, num_y), with_alpha(tier(tag.dist, 20.0f, 8.0f, dist_colors), fade), dist_buf);
+    draw_list->AddText(font, layout.numbers, ImVec2(x + gap, num_y), with_alpha(distance_color(tag.dist), fade), dist_buf);
 
     if(!tag.equip.empty()) {
         draw_equipment(draw_list, font, tag, layout, fade);

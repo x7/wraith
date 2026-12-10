@@ -96,6 +96,7 @@ constexpr int kArmorSize = 4;
 enum Flag {
     Sneaking = 1,
     Sprinting = 3,
+    Invisible = 5,
     FlagCount = 8
 };
 
@@ -103,6 +104,9 @@ struct Found {
     jmethodID id = nullptr;
     std::string sig;
 };
+
+bool sight_resolved = false;
+jmethodID sight_mid = nullptr;
 
 bool flags_resolved = false;
 jmethodID flag_getters[FlagCount] = {};
@@ -242,7 +246,7 @@ void resolve_flags(JNIEnv* env, jobject player) {
 
     env->DeleteLocalRef(base);
     wraith_log << "[Wraith] Player flags: sneak=" << (flag_getters[Sneaking] != nullptr) << " sprint=" << (flag_getters[Sprinting] != nullptr)
-               << std::endl;
+               << " invis=" << (flag_getters[Invisible] != nullptr) << std::endl;
 }
 
 bool flag(JNIEnv* env, jobject player, Flag index) {
@@ -910,6 +914,50 @@ bool resolve_motion(JNIEnv* env, jobject entity) {
 
     return motion_fids[0] && motion_fids[1];
 }
+
+bool traces_between(const std::string& desc) {
+    size_t end = desc.find(';');
+
+    if(desc.rfind("(L", 0) != 0 || end == std::string::npos) {
+        return false;
+    }
+
+    std::string param = desc.substr(1, end);
+
+    return desc.compare(1 + param.size(), param.size() + 2, param + ")L") == 0;
+}
+
+bool checks_sight(const std::vector<class_patch::Instruction>& code) {
+    bool traces = std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0xB6 && traces_between(ins.desc);
+    });
+    bool compares = std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0xC6 || ins.op == 0xC7;
+    });
+
+    return traces && compares;
+}
+
+jmethodID find_sight(jvmtiEnv* jvmti, const std::string& sig) {
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, living_class)) {
+        bool candidate = method.sig == sig && !(method.mods & (jni_util::kNoBody | jni_util::kStatic));
+
+        if(candidate && checks_sight(class_patch::live_code(jvmti, living_class, method.id))) {
+            return method.id;
+        }
+    }
+
+    return nullptr;
+}
+
+void resolve_sight(JNIEnv* env, jobject entity) {
+    sight_resolved = true;
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    jclass base = jni_util::base_class(env, entity);
+    sight_mid = find_sight(jvmti, "(L" + jni_util::class_name(jvmti, base) + ";)Z");
+    env->DeleteLocalRef(base);
+    wraith_log << "[Wraith] Line of sight: " << (sight_mid != nullptr) << std::endl;
+}
 }
 
 char team_colour(JNIEnv* env, jobject player) {
@@ -954,6 +1002,24 @@ bool same_team(JNIEnv* env, jobject player, jobject other) {
     char colour = team_colour(env, player);
 
     return colour != 0 && colour == team_colour(env, other);
+}
+
+bool invisible(JNIEnv* env, jobject entity) {
+    return flag(env, entity, Invisible);
+}
+
+bool can_see(JNIEnv* env, jobject self, jobject entity) {
+    if(!is_living(env, self)) {
+        return true;
+    }
+
+    if(!sight_resolved) {
+        resolve_sight(env, self);
+    }
+
+    jboolean seen = sight_mid ? env->CallBooleanMethod(self, sight_mid, entity) : JNI_TRUE;
+
+    return jni_util::clear(env) || seen;
 }
 
 bool sprinting(JNIEnv* env, jobject player) {

@@ -56,6 +56,7 @@ float smooth(float progress);
 std::string fit_text(ImFont* font, const std::string& text, float max_width);
 ImU32 mix(ImU32 from, ImU32 to, float amount);
 ImU32 with_alpha(ImU32 color, float alpha);
+ImU32 distance_color(float dist);
 void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, const char* text);
 void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float shadow_size, float opacity);
 void draw_category_icon(ImDrawList* draw_list, const std::string& name, ImVec2 center, ImU32 color);
