@@ -1092,13 +1092,17 @@ jobject item_of(JNIEnv* env, jobject stack) {
     return stack && item_fid ? env->GetObjectField(stack, item_fid) : nullptr;
 }
 
-int held_item(JNIEnv* env, jobject player) {
-    jobject stack = hotbar_stack(env, player, held_slot(env, player));
+int slot_item(JNIEnv* env, jobject player, int slot) {
+    jobject stack = hotbar_stack(env, player, slot);
     jobject item = item_of(env, stack);
     int id = item_id(env, item);
     jni_util::drop(env, {item, stack});
 
     return id;
+}
+
+int held_item(JNIEnv* env, jobject player) {
+    return slot_item(env, player, held_slot(env, player));
 }
 
 jobject block_under(JNIEnv* env, jobject mouse_over) {

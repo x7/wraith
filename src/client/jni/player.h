@@ -58,6 +58,7 @@ int held_slot(JNIEnv* env, jobject player);
 void select_slot(JNIEnv* env, jobject player, int slot);
 jobject hotbar_stack(JNIEnv* env, jobject player, int slot);
 jobject item_of(JNIEnv* env, jobject stack);
+int slot_item(JNIEnv* env, jobject player, int slot);
 int held_item(JNIEnv* env, jobject player);
 jobject box_of(JNIEnv* env, jobject entity);
 jobject block_under(JNIEnv* env, jobject mouse_over);

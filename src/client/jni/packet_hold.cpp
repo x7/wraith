@@ -52,6 +52,7 @@ std::string read_sig;
 std::mutex lock;
 std::vector<Held> queues[WayCount];
 unsigned holders[WayCount] = {};
+bool ping_fix = false;
 
 bool is_local(JNIEnv* env, jobject self) {
     jobject channel = env->GetObjectField(self, channel_fid);
@@ -65,7 +66,7 @@ jboolean keep(JNIEnv* env, int way, jobject self, jobject first, jobject second,
     std::lock_guard<std::mutex> guard(lock);
     jclass pass = way == Outbound ? keep_out : keep_in;
 
-    if(!holders[way] || (pass && env->IsInstanceOf(packet, pass)) || is_local(env, self)) {
+    if(!holders[way] || (ping_fix && pass && env->IsInstanceOf(packet, pass)) || is_local(env, self)) {
         return JNI_FALSE;
     }
 
@@ -335,5 +336,10 @@ void release_aged(JNIEnv* env, unsigned owner, int way, long min_age_ms) {
     if(state == State::Ready) {
         let_through(env, way, take(owner, way, min_age_ms), true);
     }
+}
+
+void set_ping_fix(bool on) {
+    std::lock_guard<std::mutex> guard(lock);
+    ping_fix = on;
 }
 }

@@ -53,6 +53,7 @@ set(CLIENT_SOURCES
     hooks/focus.cpp
     config/config_manager.cpp
     modules/module.cpp
+    modules/combat/auto_rod.cpp
     modules/combat/auto_weapon.cpp
     modules/combat/hitboxes.cpp
     modules/combat/left_clicker.cpp
@@ -65,6 +66,7 @@ set(CLIENT_SOURCES
     modules/movement/instant_stop.cpp
     modules/movement/keep_sprint.cpp
     modules/movement/no_jump_delay.cpp
+    modules/movement/no_slow.cpp
     modules/movement/null_move.cpp
     modules/movement/safe_walk.cpp
     modules/movement/sprint.cpp
@@ -76,9 +78,11 @@ set(CLIENT_SOURCES
     modules/utility/mouse_delay_fix.cpp
     modules/utility/no_hit_delay.cpp
     modules/utility/no_use_delay.cpp
+    modules/utility/ping_fix.cpp
     modules/utility/timer.cpp
     modules/visuals/anti_debuff.cpp
     modules/visuals/block_esp.cpp
+    modules/visuals/chest_esp.cpp
     modules/visuals/trajectories.cpp
     modules/visuals/nametags.cpp
     modules/visuals/chams.cpp
