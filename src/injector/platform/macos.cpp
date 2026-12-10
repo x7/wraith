@@ -14,6 +14,7 @@
 #include <libproc.h>
 #include <spawn.h>
 #include <string>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <thread>
@@ -202,14 +203,8 @@ bool run_debugger(int pid, const std::string& library_path) {
 }
 
 bool wait_for_overlay(int pid) {
-    const char* home_directory = std::getenv("HOME");
-    fs::path status_path =
-        fs::path(home_directory ? home_directory : "/tmp") / ".wraith" / ("injection-" + std::to_string(pid) + ".status");
-
     for(int attempt = 0; attempt < 100; attempt++) {
-        std::ifstream status_file(status_path);
-        std::string status;
-        std::getline(status_file, status);
+        std::string status = wraith::platform::read_status(pid);
 
         if(status == "ready") {
             return true;
@@ -225,6 +220,21 @@ bool wait_for_overlay(int pid) {
 
     last_error = "Library loaded, but no overlay frame was rendered. Restore the Minecraft window and try again.";
     return false;
+}
+
+bool written_since_start(int pid) {
+    proc_bsdinfo info{};
+    struct stat file_info{};
+
+    if(stat(wraith::platform::status_path(pid).c_str(), &file_info) != 0) {
+        return false;
+    }
+
+    if(proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != sizeof(info)) {
+        return false;
+    }
+
+    return static_cast<uint64_t>(file_info.st_mtime) >= info.pbi_start_tvsec;
 }
 
 std::string process_arguments(int pid) {
@@ -349,7 +359,9 @@ std::vector<McProcess> find_minecraft() {
                          command.find("badlion") != std::string::npos;
 
         if(minecraft) {
-            processes.push_back({pid, launcher_name(command), game_version(command)});
+            McProcess process{pid, launcher_name(command), game_version(command)};
+            process.injected = status_active(pid) && written_since_start(pid);
+            processes.push_back(process);
         }
     }
 

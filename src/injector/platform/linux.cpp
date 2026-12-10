@@ -237,7 +237,10 @@ std::vector<McProcess> find_minecraft() {
             return contains_any(cmdline, candidate.markers);
         });
 
-        found.push_back({std::stoi(name), launcher == kLaunchers.end() ? "" : launcher->name, detect_version(cmdline)});
+        int pid = std::stoi(name);
+        McProcess process{pid, launcher == kLaunchers.end() ? "" : launcher->name, detect_version(cmdline)};
+        process.injected = status_active(pid) && library_base(pid, "libwraith-client") != 0;
+        found.push_back(process);
     }
 
     return found;

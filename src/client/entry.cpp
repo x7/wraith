@@ -6,6 +6,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <unistd.h>
 #include <thread>
 
@@ -17,7 +21,6 @@ static std::atomic<bool> initialized{false};
 static std::atomic<bool> frame_reported{false};
 
 static void write_status(const char* status) {
-#ifdef __APPLE__
     try {
         const char* home_directory = std::getenv("HOME");
         std::filesystem::path wraith_directory = std::filesystem::path(home_directory ? home_directory : "/tmp") / ".wraith";
@@ -31,7 +34,6 @@ static void write_status(const char* status) {
         std::filesystem::rename(temporary_path, status_path);
     } catch(...) {
     }
-#endif
 }
 
 extern "C" void wraith_rendered() {

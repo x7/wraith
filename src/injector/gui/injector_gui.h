@@ -82,7 +82,9 @@ private:
 #endif
     void scan_processes();
     bool has_selection() const;
+    int default_selection() const;
     void draw_ui();
     void draw_process_row(ImDrawList* draw_list, int index, float row_width);
+    void draw_injected_badge(ImDrawList* draw_list, ImVec2 right_mid);
 };
 }

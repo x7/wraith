@@ -18,6 +18,7 @@ target_include_directories(imgui-injector PUBLIC
 set(INJECTOR_SOURCES
     main.cpp
     gui/injector_gui.cpp
+    platform/status.cpp
 )
 
 if(APPLE)

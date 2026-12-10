@@ -380,8 +380,22 @@ void InjectorGui::run(const std::string& library) {
 #endif
 void InjectorGui::scan_processes() {
     processes = platform::find_minecraft();
-    selected = processes.size() == 1 ? 0 : -1;
+    selected = default_selection();
     state = State::SelectProcess;
+}
+
+int InjectorGui::default_selection() const {
+    int open = -1;
+    int count = 0;
+
+    for(int idx = 0; idx < static_cast<int>(processes.size()); idx++) {
+        if(!processes[idx].injected) {
+            open = idx;
+            count++;
+        }
+    }
+
+    return count == 1 ? open : -1;
 }
 
 bool InjectorGui::has_selection() const {
@@ -395,7 +409,7 @@ void InjectorGui::draw_ui() {
     bool changed = found.size() != processes.size();
 
     for(size_t i = 0; !changed && i < found.size(); i++) {
-        changed = found[i].pid != processes[i].pid;
+        changed = found[i].pid != processes[i].pid || found[i].injected != processes[i].injected;
     }
 
     if(rescan) {
@@ -405,11 +419,11 @@ void InjectorGui::draw_ui() {
     if(changed) {
         int previous_pid = has_selection() ? processes[selected].pid : -1;
         auto previous = std::find_if(found.begin(), found.end(), [&](const platform::McProcess& process) {
-            return process.pid == previous_pid;
+            return process.pid == previous_pid && !process.injected;
         });
 
-        selected = previous == found.end() ? (found.size() == 1 ? 0 : -1) : static_cast<int>(previous - found.begin());
         processes = std::move(found);
+        selected = previous == processes.end() ? default_selection() : static_cast<int>(previous - processes.begin());
     }
 
     float elapsed_ms = std::chrono::duration<float, std::milli>(now - inject_start_time).count();
@@ -469,8 +483,15 @@ void InjectorGui::draw_ui() {
 
     bool retry = state == State::Failed;
     bool can_click = (state == State::SelectProcess && has_selection()) || retry;
-    std::string label =
-        has_selection() ? std::string("Inject into ") + client_for(processes[selected].launcher).name : "Select an instance";
+    bool all_injected = !processes.empty() && std::all_of(processes.begin(), processes.end(), [](const platform::McProcess& process) {
+        return process.injected;
+    });
+    std::string label = all_injected ? "Already injected" : "Select an instance";
+
+    if(has_selection()) {
+        label = std::string("Inject into ") + client_for(processes[selected].launcher).name;
+    }
+
     ImVec2 button_min(kPad, height - kPad - kButtonHeight);
     ImVec2 button_max(width - kPad, height - kPad);
     ImVec2 status_pos(kPad, button_min.y - 22.0f);
@@ -558,27 +579,50 @@ void InjectorGui::draw_ui() {
     ImGui::End();
 }
 
+void InjectorGui::draw_injected_badge(ImDrawList* draw_list, ImVec2 right_mid) {
+    const char* text = "Injected";
+    ImVec2 text_size = measure(font_small, text);
+    ImVec2 badge_min(right_mid.x - text_size.x - 34.0f, right_mid.y - 11.0f);
+    ImVec2 badge_max(right_mid.x, right_mid.y + 11.0f);
+    ImVec2 tick(badge_min.x + 13.0f, right_mid.y);
+    ImVec2 corner(tick.x - 1.2f, tick.y + 3.0f);
+    draw_list->AddRectFilled(badge_min, badge_max, kGreenFill, 11.0f);
+    draw_list->AddLine(ImVec2(tick.x - 4.0f, tick.y), corner, kGreen, 1.8f);
+    draw_list->AddLine(corner, ImVec2(tick.x + 4.0f, tick.y - 3.0f), kGreen, 1.8f);
+    put(draw_list, font_small, ImVec2(badge_min.x + 23.0f, right_mid.y - text_size.y * 0.5f), kGreen, text);
+}
+
 void InjectorGui::draw_process_row(ImDrawList* draw_list, int index, float row_width) {
     const platform::McProcess& proc = processes[index];
     const ClientInfo& client = client_for(proc.launcher);
     ImVec2 row_min = ImGui::GetCursorScreenPos();
     ImVec2 row_max(row_min.x + row_width, row_min.y + kRowHeight);
     bool active = selected == index;
-    bool hovered = state == State::SelectProcess && hovering(row_min, row_max) && ImGui::IsWindowHovered();
+    bool hovered = state == State::SelectProcess && !proc.injected && hovering(row_min, row_max) && ImGui::IsWindowHovered();
     float mid_y = (row_min.y + row_max.y) * 0.5f;
+    ImU32 tint = proc.injected ? IM_COL32(255, 255, 255, 90) : kWhite;
 
     draw_list->AddRectFilled(row_min, row_max, active || hovered ? kPanelHover : kPanel, 8.0f);
     draw_list->AddRect(row_min, row_max, active ? kSelectedBorder : kBorder, 8.0f, 0, active ? 1.5f : 1.0f);
 
     ImVec2 icon_min(row_min.x + 11.0f, mid_y - 16.0f);
     ImVec2 icon_max(row_min.x + 43.0f, mid_y + 16.0f);
-    draw_list->AddImageRounded(icon_textures[client.launcher], icon_min, icon_max, ImVec2(0, 0), ImVec2(1, 1), kWhite, 7.0f);
+    draw_list->AddImageRounded(icon_textures[client.launcher], icon_min, icon_max, ImVec2(0, 0), ImVec2(1, 1), tint, 7.0f);
 
     std::string version = proc.version.empty() ? "Unknown version" : proc.version;
     std::string details = "Minecraft " + version + "  \xC2\xB7  PID " + std::to_string(proc.pid);
     float text_x = icon_max.x + 12.0f;
-    put(draw_list, font_bold, ImVec2(text_x, mid_y - 17.0f), kText, client.name);
-    put(draw_list, font_small, ImVec2(text_x, mid_y + 2.0f), kMuted, details.c_str());
+    put(draw_list, font_bold, ImVec2(text_x, mid_y - 17.0f), proc.injected ? kDim : kText, client.name);
+    put(draw_list, font_small, ImVec2(text_x, mid_y + 2.0f), proc.injected ? kDim : kMuted, details.c_str());
+
+    if(proc.injected) {
+        float name_mid = mid_y - 17.0f + font_bold->FontSize * 0.55f;
+        draw_list->AddLine(ImVec2(text_x - 2.0f, name_mid), ImVec2(text_x + measure(font_bold, client.name).x + 2.0f, name_mid), kMuted, 1.5f);
+        draw_injected_badge(draw_list, ImVec2(row_max.x - 12.0f, mid_y));
+        ImGui::Dummy(ImVec2(row_width, kRowHeight + 6.0f));
+
+        return;
+    }
 
     ImVec2 radio(row_max.x - 22.0f, mid_y);
     draw_list->AddCircle(radio, 8.0f, active ? kText : kDim, 24, 1.5f);
