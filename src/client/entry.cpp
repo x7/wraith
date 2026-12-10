@@ -86,7 +86,7 @@ extern "C" void wraith_init() {
             return;
         }
 
-        wraith::chat::queue("§b[§dWraith§b] §fInjected §8§l| §fPress §dR-Shift§f to open");
+        wraith::chat::notify("§fInjected §8§l| §fPress §dR-Shift§f to open");
         wraith_log << "[Wraith] Ready" << std::endl;
     }).detach();
 }

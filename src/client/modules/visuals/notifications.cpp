@@ -35,6 +35,7 @@ struct Toast {
     std::string name;
     std::string category;
     bool on;
+    std::string detail;
     float age = 0.0f;
     float y = -1.0f;
     float state_anim = 0.0f;
@@ -42,6 +43,17 @@ struct Toast {
 
 std::vector<Toast> toasts;
 std::unordered_map<std::string, bool> last_state;
+bool greeted = false;
+
+void push(Toast toast) {
+    toast.state_anim = toast.on ? 0.0f : 1.0f;
+
+    if(toasts.size() >= kMaxToasts) {
+        toasts.erase(toasts.begin());
+    }
+
+    toasts.push_back(toast);
+}
 
 void render(Module& notifications) {
     std::vector<Toast> flipped;
@@ -50,7 +62,7 @@ void render(Module& notifications) {
         auto known = last_state.find(module.name);
 
         if(known != last_state.end() && known->second != module.enabled) {
-            flipped.push_back({module.name, module.category, module.enabled});
+            flipped.push_back({module.name, module.category, module.enabled, module.enabled ? "Enabled" : "Disabled"});
         }
 
         last_state[module.name] = module.enabled;
@@ -58,15 +70,14 @@ void render(Module& notifications) {
 
     bool announce = notifications.enabled && flipped.size() < 3;
 
+    if(notifications.enabled && !greeted) {
+        push({"Wraith", "", true, "Injected"});
+    }
+
+    greeted = true;
+
     for(size_t i = 0; announce && i < flipped.size(); i++) {
-        Toast toast = flipped[i];
-        toast.state_anim = toast.on ? 0.0f : 1.0f;
-
-        if(toasts.size() >= kMaxToasts) {
-            toasts.erase(toasts.begin());
-        }
-
-        toasts.push_back(toast);
+        push(flipped[i]);
     }
 
     float delta_time = frame_time();
@@ -112,7 +123,7 @@ void render(Module& notifications) {
         foreground->AddRect(min, max, with_alpha(IM_COL32(255, 255, 255, 14), alpha), 8.0f, 0, 1.0f);
         draw_category_icon(foreground, toast.category, ImVec2(min.x + 22.0f, min.y + kToastHeight * 0.5f), with_alpha(mix(theme::dim, theme::accent_text, state), alpha));
         put_text(foreground, font_bold, ImVec2(min.x + 42.0f, min.y + 8.0f), with_alpha(theme::text, alpha), name.c_str());
-        put_text(foreground, font_small, ImVec2(min.x + 42.0f, min.y + 27.0f), with_alpha(mix(theme::muted, theme::accent_text, state), alpha), toast.on ? "Enabled" : "Disabled");
+        put_text(foreground, font_small, ImVec2(min.x + 42.0f, min.y + 27.0f), with_alpha(mix(theme::muted, theme::accent_text, state), alpha), toast.detail.c_str());
         foreground->AddRectFilled(ImVec2(min.x + 8.0f, max.y - 2.0f), ImVec2(min.x + 8.0f + (kToastWidth - 16.0f) * remaining, max.y - 0.5f), with_alpha(mix(theme::dim, theme::accent, state), alpha));
     }
 }

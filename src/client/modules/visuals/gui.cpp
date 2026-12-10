@@ -2,6 +2,7 @@
 #include "../../config/config_manager.h"
 #include "../../core/log.h"
 #include "../../input/input.h"
+#include "../../jni/chat.h"
 #include "../../jni/game.h"
 
 #include "../../gui/fonts/quicksand_font.h"
@@ -30,11 +31,22 @@ Module create() {
     module.settings.push_back(make_toggle("Allow Input", false));
     module.settings.push_back(scale);
     module.settings.push_back(dim);
+    module.settings.push_back(make_toggle("Chat Messages", false));
 
     return module;
 }
 
 RegisterModule registration(create);
+}
+
+void chat::notify(const std::string& message) {
+    Module* gui = ModuleManager::instance().find("GUI");
+
+    if(gui && !gui->setting("Chat Messages")->bool_val) {
+        return;
+    }
+
+    queue("§b[§dWraith§b] " + message);
 }
 
 float frame_time() {

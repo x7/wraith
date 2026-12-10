@@ -80,7 +80,7 @@ void update(JNIEnv* env, Module& module, bool playing) {
 
     if(module.setting("Notify")->bool_val) {
         std::string change = added ? "§fAdded §a" + name + "§f to friends" : "§fRemoved §c" + name + "§f from friends";
-        chat::queue("§b[§dWraith§b] " + change);
+        chat::notify(change);
     }
 }
 }
