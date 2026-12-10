@@ -5,6 +5,7 @@
 #include "player.h"
 #include "../core/gl.h"
 #include "../core/log.h"
+#include "../gui/gui.h"
 
 #include <imgui_impl_opengl3.h>
 
@@ -522,6 +523,14 @@ bool overlay(JNIEnv* env, Overlay fn) {
     }
 
     return clear_live;
+}
+
+bool hud_covered(JNIEnv* env) {
+    jobject screen = Game::instance().current_screen(env);
+    bool covered = screen && !Gui::instance().is_visible();
+    jni_util::drop(env, {screen});
+
+    return covered;
 }
 
 bool ready(JNIEnv* env, Draw draw) {

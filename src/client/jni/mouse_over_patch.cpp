@@ -18,6 +18,14 @@ enum class State {
 struct Found {
     std::string owner;
     std::string name;
+    std::string desc;
+};
+
+constexpr uint16_t kTailStack = 6;
+
+struct Loads {
+    std::vector<uint8_t> code;
+    uint16_t slots = 1;
 };
 
 struct Swap {
@@ -78,7 +86,7 @@ void remember_calls(const std::vector<Instruction>& list) {
     for(const Part& part : parts()) {
         for(const Wrap& wrap : part.wraps) {
             const Instruction* call = single_pick(list, wrap.picks);
-            found_calls[wrap.method] = call ? Found{call->owner, call->name} : Found{};
+            found_calls[wrap.method] = call ? Found{call->owner, call->name, call->desc} : Found{};
         }
     }
 }
@@ -99,8 +107,47 @@ bool find_renderer(JNIEnv* env) {
     return true;
 }
 
+std::string params_of(const std::string& desc) {
+    return desc.substr(1, desc.find(')') - 1);
+}
+
+std::string return_of(const std::string& desc) {
+    return desc.substr(desc.find(')') + 1);
+}
+
 std::string wrapper_sig(const Found& call) {
-    return "(L" + call.owner + ";)F";
+    return "(L" + call.owner + ";" + params_of(call.desc) + ")" + return_of(call.desc);
+}
+
+uint8_t typed_op(char type, uint8_t int_op) {
+    size_t wide = std::string("JFD").find(type);
+
+    if(type == 'L' || type == '[') {
+        return int_op + 4;
+    }
+
+    return wide == std::string::npos ? int_op : static_cast<uint8_t>(int_op + wide + 1);
+}
+
+size_t next_type(const std::string& params, size_t pos) {
+    while(params[pos] == '[') {
+        pos++;
+    }
+
+    return params[pos] == 'L' ? params.find(';', pos) + 1 : pos + 1;
+}
+
+Loads load_params(const std::string& params) {
+    Loads loads;
+
+    for(size_t pos = 0; pos < params.size(); pos = next_type(params, pos)) {
+        char type = params[pos];
+        loads.code.push_back(typed_op(type, 0x15));
+        loads.code.push_back(static_cast<uint8_t>(loads.slots));
+        loads.slots += type == 'D' || type == 'J' ? 2 : 1;
+    }
+
+    return loads;
 }
 
 void add_wrapper(class_patch::ClassWriter& writer, uint16_t this_class, const Wrap& wrap) {
@@ -110,12 +157,16 @@ void add_wrapper(class_patch::ClassWriter& writer, uint16_t this_class, const Wr
         return;
     }
 
-    uint16_t target = writer.method_ref(writer.class_ref(call.owner), call.name, "()F");
-    std::vector<uint8_t> code = {0x2A, 0xB6, static_cast<uint8_t>(target >> 8), static_cast<uint8_t>(target)};
+    std::string ret = return_of(call.desc);
+    Loads loads = load_params(params_of(call.desc));
+    uint16_t target = writer.method_ref(writer.class_ref(call.owner), call.name, call.desc);
+    std::vector<uint8_t> code = {0x2A};
+    code.insert(code.end(), loads.code.begin(), loads.code.end());
+    code.insert(code.end(), {0xB6, static_cast<uint8_t>(target >> 8), static_cast<uint8_t>(target)});
     std::vector<uint8_t> tail = wrap.tail(writer, this_class);
     code.insert(code.end(), tail.begin(), tail.end());
-    code.push_back(0xAE);
-    writer.add_method(wrap.method, wrapper_sig(call), 3, 1, code, 0x0009);
+    code.push_back(ret == "V" ? 0xB1 : typed_op(ret[0], 0xAC));
+    writer.add_method(wrap.method, wrapper_sig(call), loads.slots + kTailStack, loads.slots, code, 0x0009);
 }
 
 std::vector<uint8_t> helper_bytes() {
@@ -130,6 +181,10 @@ std::vector<uint8_t> helper_bytes() {
 
         for(const Wrap& wrap : part.wraps) {
             add_wrapper(writer, this_class, wrap);
+        }
+
+        for(const class_patch::Native& native : part.natives) {
+            writer.add_native(native.name, native.sig);
         }
     }
 
@@ -155,14 +210,21 @@ bool define_helper(JNIEnv* env) {
         return false;
     }
 
+    std::vector<JNINativeMethod> natives;
 
     for(const Part& part : parts()) {
         for(const Field& field : part.fields) {
             store_field(env, field);
         }
+
+        for(const class_patch::Native& native : part.natives) {
+            natives.push_back({const_cast<char*>(native.name), const_cast<char*>(native.sig), native.fn});
+        }
     }
 
-    return true;
+    bool bound = natives.empty() || env->RegisterNatives(helper, natives.data(), static_cast<jint>(natives.size())) == JNI_OK;
+
+    return !jni_util::clear(env) && bound;
 }
 
 void swap_reads(const std::vector<Instruction>& list, const Field& field, uint16_t ref, std::vector<Swap>& swaps) {

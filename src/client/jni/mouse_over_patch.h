@@ -28,6 +28,7 @@ struct Wrap {
 struct Part {
     std::vector<Field> fields;
     std::vector<Wrap> wraps;
+    std::vector<class_patch::Native> natives;
 };
 
 struct RegisterPart {

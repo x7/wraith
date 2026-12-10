@@ -37,9 +37,14 @@ struct Rotations {
 bool sprinting(JNIEnv* env, jobject player);
 bool sneaking(JNIEnv* env, jobject player);
 bool on_ground(JNIEnv* env, jobject player);
+bool horizontal_motion(JNIEnv* env, jobject entity, double out[2]);
+void set_horizontal_motion(JNIEnv* env, jobject entity, const double motion[2]);
 int hurt_time(JNIEnv* env, jobject player);
 bool is_living(JNIEnv* env, jobject entity);
 Kind kind_of(JNIEnv* env, jobject entity);
+bool kind_wanted(Kind kind, bool mobs, bool animals);
+char team_colour(JNIEnv* env, jobject player);
+bool same_team(JNIEnv* env, jobject player, jobject other);
 jobject world(JNIEnv* env);
 int item_id(JNIEnv* env, jobject item);
 const Rotations* rotations(JNIEnv* env, jobject entity);

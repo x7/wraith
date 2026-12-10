@@ -216,7 +216,7 @@ bool show_equipment = true;
 float scale = 1.0f;
 
 bool wanted(player::Kind kind) {
-    return kind == player::Kind::Player || (kind == player::Kind::Mob && show_mobs) || (kind == player::Kind::Animal && show_animals);
+    return player::kind_wanted(kind, show_mobs, show_animals);
 }
 
 jboolean JNICALL native_hide(JNIEnv* env, jclass, jobject entity) {
@@ -1237,9 +1237,7 @@ void update(JNIEnv* env, Module& module, bool) {
     show_animals = module.setting("Animals")->bool_val;
     show_self = module.setting("Render Own Nametag")->bool_val;
     show_equipment = module.setting("Equipment")->bool_val;
-    jobject screen = Game::instance().current_screen(env);
-    covered = screen && !Gui::instance().is_visible();
-    jni_util::drop(env, {screen});
+    covered = world_render::hud_covered(env);
 }
 }
 }

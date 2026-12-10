@@ -53,16 +53,21 @@ set(CLIENT_SOURCES
     hooks/focus.cpp
     config/config_manager.cpp
     modules/module.cpp
+    modules/combat/aim_assist.cpp
     modules/combat/auto_rod.cpp
     modules/combat/auto_weapon.cpp
+    modules/combat/ghost_hand.cpp
+    modules/combat/hit_select.cpp
     modules/combat/hitboxes.cpp
     modules/combat/left_clicker.cpp
+    modules/combat/piercing.cpp
     modules/combat/reach.cpp
     modules/combat/right_clicker.cpp
     modules/combat/sprint_reset.cpp
     modules/combat/velocity.cpp
     modules/combat/weapons.cpp
     modules/movement/blink.cpp
+    modules/movement/fast_accel.cpp
     modules/movement/instant_stop.cpp
     modules/movement/keep_sprint.cpp
     modules/movement/no_jump_delay.cpp
@@ -91,6 +96,7 @@ set(CLIENT_SOURCES
     modules/visuals/module_list.cpp
     modules/visuals/no_hurt_cam.cpp
     modules/visuals/notifications.cpp
+    modules/visuals/pointers.cpp
     input/input.cpp
 )
 

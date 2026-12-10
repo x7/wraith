@@ -105,7 +105,7 @@ bool wanted(JNIEnv* env, jobject entity) {
 
     player::Kind kind = player::kind_of(env, entity);
 
-    return kind == player::Kind::Player || (kind == player::Kind::Mob && show_mobs) || (kind == player::Kind::Animal && show_animals);
+    return player::kind_wanted(kind, show_mobs, show_animals);
 }
 
 void read_lightmap(float* coords) {

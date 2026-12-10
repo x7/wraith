@@ -2,7 +2,6 @@
 #include "../../input/input.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
-#include "../../jni/mc_mappings.h"
 #include "../../jni/player.h"
 
 namespace wraith {
@@ -23,10 +22,6 @@ RegisterModule registration(create);
 
 const char* const kMoveKeys[] = {"key.forward", "key.back", "key.left", "key.right"};
 
-bool resolved = false;
-jfieldID motion_x_fid = nullptr;
-jfieldID motion_z_fid = nullptr;
-
 bool was_moving = false;
 bool pending_stop = false;
 
@@ -41,15 +36,6 @@ void update(JNIEnv* env, Module& module, bool playing) {
         return;
     }
 
-    if(!resolved) {
-        McNames& names = McNames::instance();
-        jclass player_class = env->GetObjectClass(player);
-        motion_x_fid = jni_util::field_id(env, player_class, names.motion_x_field, "D");
-        motion_z_fid = jni_util::field_id(env, player_class, names.motion_z_field, "D");
-        resolved = true;
-        env->DeleteLocalRef(player_class);
-    }
-
     bool moving = false;
 
     for(const char* description : kMoveKeys) {
@@ -59,13 +45,12 @@ void update(JNIEnv* env, Module& module, bool playing) {
 
     pending_stop = (pending_stop || was_moving) && !moving;
     was_moving = moving;
-    bool can_stop = pending_stop && motion_x_fid && motion_z_fid;
-    bool grounded = can_stop && player::on_ground(env, player);
+    bool grounded = pending_stop && player::on_ground(env, player);
     bool knocked = player::hurt_time(env, player) > 0;
 
     if(grounded && !knocked) {
-        env->SetDoubleField(player, motion_x_fid, 0.0);
-        env->SetDoubleField(player, motion_z_fid, 0.0);
+        const double still[2] = {0.0, 0.0};
+        player::set_horizontal_motion(env, player, still);
         pending_stop = false;
     }
 

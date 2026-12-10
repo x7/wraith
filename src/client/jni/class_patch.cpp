@@ -29,6 +29,58 @@ bool shift_first_frame(std::vector<unsigned char>& frames) {
     return true;
 }
 
+size_t shift_types(std::vector<unsigned char>& frames, size_t pos, int count, uint16_t by) {
+    for(int idx = 0; idx < count && pos < frames.size(); idx++) {
+        uint8_t tag = frames[pos];
+
+        if(tag == 8) {
+            uint16_t offset = read_u2(frames.data(), pos + 1) + by;
+            frames[pos + 1] = static_cast<unsigned char>(offset >> 8);
+            frames[pos + 2] = static_cast<unsigned char>(offset);
+        }
+
+        pos += tag == 7 || tag == 8 ? 3 : 1;
+    }
+
+    return pos;
+}
+
+size_t shift_full_frame(std::vector<unsigned char>& frames, size_t pos, uint16_t by) {
+    pos = shift_types(frames, pos + 5, read_u2(frames.data(), pos + 3), by);
+
+    return shift_types(frames, pos + 2, read_u2(frames.data(), pos), by);
+}
+
+size_t shift_frame(std::vector<unsigned char>& frames, size_t pos, uint16_t by) {
+    uint8_t tag = frames[pos];
+
+    if(tag < 64) {
+        return pos + 1;
+    }
+
+    if(tag < 128) {
+        return shift_types(frames, pos + 1, 1, by);
+    }
+
+    if(tag == 247) {
+        return shift_types(frames, pos + 3, 1, by);
+    }
+
+    if(tag == 255) {
+        return shift_full_frame(frames, pos, by);
+    }
+
+    return shift_types(frames, pos + 3, tag > 251 ? tag - 251 : 0, by);
+}
+
+void shift_uninitialized(std::vector<unsigned char>& frames, uint16_t by) {
+    size_t pos = 0;
+
+    while(pos < frames.size()) {
+        pos = shift_frame(frames, pos, by);
+    }
+}
+
 uint16_t entry_u2(const unsigned char* pool, const ClassInfo& info, uint16_t index, size_t at) {
     return read_u2(pool, info.offsets[index] + at);
 }
@@ -491,6 +543,8 @@ std::vector<unsigned char> insert_prefix(const unsigned char* data, size_t lengt
     if(!old_frames.empty() && !shift_first_frame(old_frames)) {
         return {};
     }
+
+    shift_uninitialized(old_frames, prefix_length);
 
     std::vector<unsigned char> body;
     put_u2(body, std::max<uint16_t>(read_u2(data, pos), prefix_stack));

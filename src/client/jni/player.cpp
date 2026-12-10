@@ -6,6 +6,7 @@
 #include "mc_mappings.h"
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <map>
 #include <string>
@@ -130,6 +131,15 @@ bool view_resolved = false;
 bool item_id_resolved = false;
 jclass item_class = nullptr;
 jmethodID item_id_mid = nullptr;
+
+bool motion_resolved = false;
+jfieldID motion_fids[2] = {};
+
+bool team_resolved = false;
+jmethodID team_mid = nullptr;
+jmethodID plain_name_mid = nullptr;
+jclass team_format_class = nullptr;
+jmethodID team_format_mid = nullptr;
 
 bool use_resolved = false;
 jfieldID use_count_fid = nullptr;
@@ -806,6 +816,144 @@ jobject block_from_state(JNIEnv* env, jobject world, jobject mouse_over) {
 
     return block;
 }
+bool formats_team(const std::vector<class_patch::Instruction>& code, size_t idx) {
+    const class_patch::Instruction& team = code[idx];
+
+    if(team.op != 0xB6 || team.desc.rfind("()L", 0) != 0 || idx + 3 >= code.size()) {
+        return false;
+    }
+
+    std::string format = "(" + team.desc.substr(2) + "Ljava/lang/String;)Ljava/lang/String;";
+    bool named = code[idx + 1].op == 0x2A && code[idx + 2].op == 0xB6 && code[idx + 2].desc == "()Ljava/lang/String;";
+
+    return named && code[idx + 3].op == 0xB8 && code[idx + 3].desc == format;
+}
+
+size_t team_site(const std::vector<class_patch::Instruction>& code) {
+    for(size_t idx = 0; idx < code.size(); idx++) {
+        if(formats_team(code, idx)) {
+            return idx;
+        }
+    }
+
+    return code.size();
+}
+
+bool adopt_team(JNIEnv* env, jclass cls, const std::vector<class_patch::Instruction>& code, size_t idx) {
+    jclass format = jni_util::load_class(env, cls, code[idx + 3].owner);
+    jmethodID format_mid = format ? env->GetStaticMethodID(format, code[idx + 3].name.c_str(), code[idx + 3].desc.c_str()) : nullptr;
+    format_mid = jni_util::clear(env) ? nullptr : format_mid;
+    team_mid = jni_util::method_id(env, cls, code[idx].name.c_str(), code[idx].desc.c_str());
+    plain_name_mid = jni_util::method_id(env, cls, code[idx + 2].name.c_str(), "()Ljava/lang/String;");
+    team_format_class = format_mid ? static_cast<jclass>(env->NewGlobalRef(format)) : nullptr;
+    team_format_mid = team_mid && plain_name_mid ? format_mid : nullptr;
+    jni_util::drop(env, {format});
+
+    return team_format_mid != nullptr;
+}
+
+bool learn_team_in(JNIEnv* env, jclass cls) {
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
+        bool getter = method.sig.rfind("()L", 0) == 0 && !(method.mods & jni_util::kNoBody);
+        std::vector<class_patch::Instruction> code = getter ? class_patch::live_code(jvmti, cls, method.id) : std::vector<class_patch::Instruction>();
+        size_t idx = team_site(code);
+
+        if(idx < code.size()) {
+            return adopt_team(env, cls, code, idx);
+        }
+    }
+
+    return false;
+}
+
+void resolve_team(JNIEnv* env, jobject player) {
+    team_resolved = true;
+    jclass cls = env->GetObjectClass(player);
+    bool found = false;
+    jni_util::walk_hierarchy(env, cls, [&](jclass current) {
+        found = learn_team_in(env, current);
+
+        return found;
+    });
+    env->DeleteLocalRef(cls);
+    wraith_log << "[Wraith] Teams: name format " << (found ? "found" : "not found") << std::endl;
+}
+
+char colour_before(const std::string& text, size_t end) {
+    const std::string mark = "\xC2\xA7";
+    size_t pos = text.rfind(mark, end);
+
+    while(pos != std::string::npos) {
+        char code = pos + 2 < text.size() ? static_cast<char>(std::tolower(static_cast<unsigned char>(text[pos + 2]))) : 0;
+
+        if(std::isxdigit(static_cast<unsigned char>(code))) {
+            return code;
+        }
+
+        pos = pos == 0 ? std::string::npos : text.rfind(mark, pos - 1);
+    }
+
+    return 0;
+}
+
+bool resolve_motion(JNIEnv* env, jobject entity) {
+    if(!motion_resolved) {
+        McNames& names = McNames::instance();
+        jclass cls = env->GetObjectClass(entity);
+        motion_fids[0] = jni_util::field_id(env, cls, names.motion_x_field, "D");
+        motion_fids[1] = jni_util::field_id(env, cls, names.motion_z_field, "D");
+        motion_resolved = true;
+        env->DeleteLocalRef(cls);
+    }
+
+    return motion_fids[0] && motion_fids[1];
+}
+}
+
+char team_colour(JNIEnv* env, jobject player) {
+    if(!team_resolved) {
+        resolve_team(env, player);
+    }
+
+    if(!team_format_mid) {
+        return 0;
+    }
+
+    jobject team = env->CallObjectMethod(player, team_mid);
+    jobject name = jni_util::clear(env) ? nullptr : env->CallObjectMethod(player, plain_name_mid);
+    jobject text = jni_util::clear(env) ? nullptr : env->CallStaticObjectMethod(team_format_class, team_format_mid, team, name);
+    std::string formatted = jni_util::clear(env) ? "" : jni_util::to_string(env, text);
+    std::string plain = jni_util::to_string(env, name);
+    jni_util::drop(env, {text, name, team});
+
+    return colour_before(formatted, plain.empty() ? std::string::npos : formatted.find(plain));
+}
+
+
+bool horizontal_motion(JNIEnv* env, jobject entity, double out[2]) {
+    if(!resolve_motion(env, entity)) {
+        return false;
+    }
+
+    out[0] = env->GetDoubleField(entity, motion_fids[0]);
+    out[1] = env->GetDoubleField(entity, motion_fids[1]);
+
+    return true;
+}
+
+void set_horizontal_motion(JNIEnv* env, jobject entity, const double motion[2]) {
+    if(resolve_motion(env, entity)) {
+        env->SetDoubleField(entity, motion_fids[0], motion[0]);
+        env->SetDoubleField(entity, motion_fids[1], motion[1]);
+    }
+}
+
+bool same_team(JNIEnv* env, jobject player, jobject other) {
+    char colour = team_colour(env, player);
+
+    return colour != 0 && colour == team_colour(env, other);
 }
 
 bool sprinting(JNIEnv* env, jobject player) {
@@ -838,6 +986,10 @@ bool is_living(JNIEnv* env, jobject entity) {
     }
 
     return entity && living_class && env->IsInstanceOf(entity, living_class);
+}
+
+bool kind_wanted(Kind kind, bool mobs, bool animals) {
+    return kind == Kind::Player || (kind == Kind::Mob && mobs) || (kind == Kind::Animal && animals);
 }
 
 Kind kind_of(JNIEnv* env, jobject entity) {

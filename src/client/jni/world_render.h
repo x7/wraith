@@ -15,6 +15,7 @@ using Overlay = void (*)(ImDrawList* draw_list);
 
 bool ready(JNIEnv* env, Draw draw);
 bool overlay(JNIEnv* env, Overlay fn);
+bool hud_covered(JNIEnv* env);
 bool position(JNIEnv* env, jobject entity, float partial, double out[3]);
 bool shown_bounds(JNIEnv* env, jobject entity, float partial, double min[3], double max[3]);
 bool project(const double point[3], float& x, float& y);
