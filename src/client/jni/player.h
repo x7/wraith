@@ -1,14 +1,58 @@
 #pragma once
 
 #include <jni.h>
+#include <string>
 
 namespace wraith::player {
 constexpr int kHotbarSize = 9;
+
+enum Rotation {
+    Pitch,
+    Yaw,
+    PrevPitch,
+    PrevYaw,
+    RotationCount
+};
+
+enum class Kind {
+    Other,
+    Player,
+    Mob,
+    Animal
+};
+
+struct StackInfo {
+    int id = -1;
+    int count = 0;
+    int damage = 0;
+    int max_damage = 0;
+};
+
+struct Rotations {
+    std::string method;
+    std::string names[RotationCount];
+    jfieldID fids[RotationCount] = {};
+};
 
 bool sprinting(JNIEnv* env, jobject player);
 bool sneaking(JNIEnv* env, jobject player);
 bool on_ground(JNIEnv* env, jobject player);
 int hurt_time(JNIEnv* env, jobject player);
+bool is_living(JNIEnv* env, jobject entity);
+Kind kind_of(JNIEnv* env, jobject entity);
+jobject world(JNIEnv* env);
+int item_id(JNIEnv* env, jobject item);
+const Rotations* rotations(JNIEnv* env, jobject entity);
+bool view_angles(JNIEnv* env, jobject entity, float partial, float& yaw, float& pitch);
+jobject settings(JNIEnv* env);
+jfieldID view_field(JNIEnv* env);
+int view_mode(JNIEnv* env);
+int use_count(JNIEnv* env, jobject player);
+jobjectArray entities(JNIEnv* env, jobject world);
+bool bounds(JNIEnv* env, jobject entity, double min[3], double max[3]);
+bool health(JNIEnv* env, jobject entity, float& hp, float& max);
+jobject equipment(JNIEnv* env, jobject entity, int slot);
+bool stack_info(JNIEnv* env, jobject stack, StackInfo& info);
 int held_slot(JNIEnv* env, jobject player);
 void select_slot(JNIEnv* env, jobject player, int slot);
 jobject hotbar_stack(JNIEnv* env, jobject player, int slot);

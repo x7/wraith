@@ -35,8 +35,12 @@ std::vector<FieldInfo> fields_of(jvmtiEnv* jvmti, jclass cls, bool instance_only
 std::vector<MethodInfo> methods_of(jvmtiEnv* jvmti, jclass cls);
 
 jfieldID field_id(JNIEnv* env, jclass cls, const char* name, const char* sig);
+std::vector<jfieldID> fields_of_type(JNIEnv* env, jclass cls, const std::string& sig);
+jfieldID field_of_type(JNIEnv* env, jclass cls, const std::string& sig);
+bool map_doubles(JNIEnv* env, jclass cls, jfieldID* out, int count);
 jmethodID method_id(JNIEnv* env, jclass cls, const char* name, const char* sig);
 
+std::string to_string(JNIEnv* env, jobject text);
 std::string strip_sig(const char* sig);
 bool one_object_param(const std::string& sig);
 std::string class_name(jvmtiEnv* jvmti, jclass cls);

@@ -318,7 +318,7 @@ std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info
             ins.number = pool_number(pool, info, read_u2(code, pc + 1));
         }
 
-        if(ins.op >= 0xB2 && ins.op <= 0xB8) {
+        if(ins.op >= 0xB2 && ins.op <= 0xB9) {
             read_member(pool, info, read_u2(code, pc + 1), ins);
         }
 

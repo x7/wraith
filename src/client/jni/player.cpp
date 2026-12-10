@@ -7,11 +7,39 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
 namespace wraith::player {
 namespace {
+const Names kThirdPerson = {
+    .mcp = "thirdPersonView",
+    .srg = "field_74320_O",
+    .oneclient = "f_33865429",
+    .cheatbreaker_1_7_10 = "IlllIlIllllIIIIIIIlIlIllI",
+    .cheatbreaker_1_8_9 = "IlIlIllllIIllIllIIIlIIIll",
+    .fabric_1_7_10 = "field_949",
+    .fabric_1_8_9 = "field_949",
+    .vanilla_1_7_10 = "aw",
+    .vanilla_1_8_9 = "aB",
+};
+
+constexpr int kStandPoses = 6;
+
+const Names kLoadedEntities = {
+    .mcp = "loadedEntityList",
+    .srg = "field_72996_f",
+    .oneclient = "f_97717459",
+    .cheatbreaker_1_7_10 = "IllIIlllllllIIllIIIIIIIlI",
+    .cheatbreaker_1_8_9 = "IlIlIlIIlIIIlllIlIlIIIIII",
+    .laby_1_7_10 = "field_9229",
+    .fabric_1_7_10 = "field_4541",
+    .fabric_1_8_9 = "field_4541",
+    .vanilla_1_7_10 = "e",
+    .vanilla_1_8_9 = "f",
+};
+
 const Names kTheWorld = {
     .mcp = "theWorld",
     .srg = "field_71441_e",
@@ -58,6 +86,10 @@ const Names kBlockCoords[] = {
 };
 
 constexpr int kMainSize = 36;
+constexpr jint kProbeCount = 37;
+constexpr jint kProbeDamage = 23;
+constexpr unsigned char kBipush = 0x10;
+constexpr unsigned char kIload1 = 0x1B;
 constexpr int kArmorSize = 4;
 
 enum Flag {
@@ -77,8 +109,39 @@ jmethodID flag_getters[FlagCount] = {};
 bool state_resolved = false;
 jfieldID on_ground_fid = nullptr;
 jfieldID hurt_time_fid = nullptr;
+bool types_learned = false;
+jclass living_class = nullptr;
+jclass player_class = nullptr;
+jclass mob_type = nullptr;
+std::vector<std::pair<jclass, Kind>> known_kinds;
+bool health_resolved = false;
+jmethodID health_mid = nullptr;
+jmethodID max_health_mid = nullptr;
+bool equipment_resolved = false;
+jmethodID equipment_mid = nullptr;
+bool stack_resolved = false;
+jfieldID count_fid = nullptr;
+jfieldID damage_fid = nullptr;
+jfieldID max_damage_fid = nullptr;
+bool angles_resolved = false;
+Rotations rotation_info;
+jfieldID view_fid = nullptr;
+bool view_resolved = false;
+bool item_id_resolved = false;
+jclass item_class = nullptr;
+jmethodID item_id_mid = nullptr;
+
+bool use_resolved = false;
+jfieldID use_count_fid = nullptr;
+bool entities_resolved = false;
+jfieldID entities_fid = nullptr;
+jmethodID to_array = nullptr;
+bool bounds_resolved = false;
+jfieldID box_fid = nullptr;
+jfieldID box_fids[6] = {};
 
 bool inventory_resolved = false;
+std::string stack_sig;
 jfieldID inventory_fid = nullptr;
 jfieldID main_fid = nullptr;
 jfieldID current_fid = nullptr;
@@ -138,16 +201,6 @@ jfieldID find_field(JNIEnv* env, jclass cls, const Names& names, const std::stri
         bool named = std::find(candidates.begin(), candidates.end(), field.name) != candidates.end();
 
         if(named && (sig.empty() ? field.sig[0] == 'L' : field.sig == sig)) {
-            return field.id;
-        }
-    }
-
-    return nullptr;
-}
-
-jfieldID field_of_type(JNIEnv* env, jclass cls, const std::string& sig) {
-    for(const jni_util::FieldInfo& field : jni_util::fields_of(jni_util::jvmti(env), cls)) {
-        if(field.sig == sig) {
             return field.id;
         }
     }
@@ -272,8 +325,9 @@ void resolve_inventory(JNIEnv* env, jobject player) {
     jclass inventory_class = inventory ? env->GetObjectClass(inventory) : nullptr;
     jni_util::FieldInfo main = inventory ? array_of_length(env, inventory, kMainSize) : jni_util::FieldInfo{};
     main_fid = main.id;
-    current_fid = inventory_class ? field_of_type(env, inventory_class, "I") : nullptr;
+    current_fid = inventory_class ? jni_util::field_of_type(env, inventory_class, "I") : nullptr;
     std::string stack = main.id ? jni_util::strip_sig(main.sig.substr(1).c_str()) : "";
+    stack_sig = "L" + stack + ";";
     jclass stack_class = stack.empty() ? nullptr : jni_util::load_class(env, inventory_class, stack);
     item_fid = stack_class ? find_item_field(env, stack_class, stack) : nullptr;
     jni_util::clear(env);
@@ -291,13 +345,7 @@ jobject inventory_of(JNIEnv* env, jobject player) {
 }
 
 void resolve_coords(JNIEnv* env, jclass hit_class) {
-    std::vector<jfieldID> ints;
-
-    for(const jni_util::FieldInfo& field : jni_util::fields_of(jni_util::jvmti(env), hit_class)) {
-        if(field.sig == "I") {
-            ints.push_back(field.id);
-        }
-    }
+    std::vector<jfieldID> ints = jni_util::fields_of_type(env, hit_class, "I");
 
     for(int i = 0; i < 3; i++) {
         jfieldID named = find_field(env, hit_class, kBlockCoords[i], "I");
@@ -305,18 +353,430 @@ void resolve_coords(JNIEnv* env, jclass hit_class) {
     }
 }
 
+jmethodID id_getter(JNIEnv* env, jclass cls) {
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    std::string sig = "(L" + jni_util::class_name(jvmti, cls) + ";)I";
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
+        if((method.mods & 0x0008) && method.sig == sig) {
+            return method.id;
+        }
+    }
+
+    return nullptr;
+}
+
+void resolve_item_id(JNIEnv* env, jobject item) {
+    item_id_resolved = true;
+    jclass cls = env->GetObjectClass(item);
+    jni_util::walk_hierarchy(env, cls, [&](jclass current) {
+        item_id_mid = id_getter(env, current);
+        item_class = item_id_mid ? static_cast<jclass>(env->NewGlobalRef(current)) : nullptr;
+
+        return item_id_mid != nullptr;
+    });
+    env->DeleteLocalRef(cls);
+}
+
+std::vector<std::string> float_reads(const std::vector<class_patch::Instruction>& code, const std::string& owner) {
+    std::vector<std::string> names;
+
+    for(const class_patch::Instruction& ins : code) {
+        bool own = ins.op == 0xB4 && ins.desc == "F" && ins.owner == owner;
+        bool fresh = own && std::find(names.begin(), names.end(), ins.name) == names.end();
+
+        if(fresh) {
+            names.push_back(ins.name);
+        }
+    }
+
+    return names;
+}
+
+bool learn_rotations(const std::vector<class_patch::Instruction>& code, const std::string& owner) {
+    int turn_steps = 0;
+
+    for(const class_patch::Instruction& ins : code) {
+        turn_steps += ins.op == 0x14 && ins.number == 0.15 ? 1 : 0;
+    }
+
+    std::vector<std::string> names = float_reads(code, owner);
+
+    if(turn_steps != 2 || names.size() != RotationCount) {
+        return false;
+    }
+
+    std::copy(names.begin(), names.end(), rotation_info.names);
+
+    return true;
+}
+
+void resolve_angles(JNIEnv* env, jobject entity) {
+    angles_resolved = true;
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    jclass base = jni_util::base_class(env, entity);
+    std::string owner = jni_util::class_name(jvmti, base);
+    int matches = 0;
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, base)) {
+        bool candidate = method.sig == "(FF)V" && !(method.mods & jni_util::kNoBody);
+
+        if(candidate && learn_rotations(class_patch::live_code(jvmti, base, method.id), owner)) {
+            rotation_info.method = method.name;
+            matches++;
+        }
+    }
+
+    for(int i = 0; i < RotationCount && matches == 1; i++) {
+        rotation_info.fids[i] = env->GetFieldID(base, rotation_info.names[i].c_str(), "F");
+    }
+
+    if(matches != 1 || jni_util::clear(env)) {
+        rotation_info.fids[PrevYaw] = nullptr;
+    }
+
+    env->DeleteLocalRef(base);
+}
+
+jfieldID find_view_field(JNIEnv* env, jclass settings_class) {
+    std::vector<jni_util::FieldInfo> fields = jni_util::fields_of(jni_util::jvmti(env), settings_class);
+    std::vector<const char*> names = name_candidates(kThirdPerson);
+    size_t file_pos = fields.size();
+
+    for(size_t i = 0; i < fields.size(); i++) {
+        bool named = std::find(names.begin(), names.end(), fields[i].name) != names.end();
+
+        if(named && fields[i].sig == "I") {
+            return fields[i].id;
+        }
+
+        if(fields[i].sig == "Ljava/io/File;" && file_pos == fields.size()) {
+            file_pos = i;
+        }
+    }
+
+    for(size_t i = file_pos + 2; i + 1 < fields.size(); i++) {
+        if(fields[i].sig == "I" && fields[i - 1].sig == "Z" && fields[i + 1].sig == "Z") {
+            return fields[i].id;
+        }
+    }
+
+    return nullptr;
+}
+
+jfieldID use_count_in(JNIEnv* env, jclass cls, const std::vector<class_patch::Instruction>& code) {
+    bool stores_stack = std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0xB5 && ins.desc == stack_sig;
+    });
+    auto count = std::find_if(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0xB5 && ins.desc == "I" && ins.prev == 0x1C;
+    });
+
+    if(!stores_stack || count == code.end()) {
+        return nullptr;
+    }
+
+    return jni_util::field_id(env, cls, count->name.c_str(), "I");
+}
+
+jfieldID use_count_field(JNIEnv* env, jclass cls) {
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    std::string sig = "(" + stack_sig + "I)V";
+    jfieldID found = nullptr;
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
+        bool shaped = !found && method.sig == sig && !(method.mods & jni_util::kNoBody);
+        found = shaped ? use_count_in(env, cls, class_patch::live_code(jvmti, cls, method.id)) : found;
+    }
+
+    return found;
+}
+
+void resolve_use_count(JNIEnv* env, jobject player) {
+    use_resolved = true;
+
+    if(!inventory_resolved) {
+        resolve_inventory(env, player);
+    }
+
+    jclass cls = env->GetObjectClass(player);
+    jni_util::walk_hierarchy(env, cls, [&](jclass current) {
+        use_count_fid = use_count_field(env, current);
+
+        return use_count_fid != nullptr;
+    });
+    env->DeleteLocalRef(cls);
+}
+
+void resolve_entities(JNIEnv* env, jobject world) {
+    entities_resolved = true;
+    jclass base = jni_util::base_class(env, world);
+    jclass list = env->FindClass("java/util/List");
+    entities_fid = find_field(env, base, kLoadedEntities, "Ljava/util/List;");
+    to_array = list ? env->GetMethodID(list, "toArray", "()[Ljava/lang/Object;") : nullptr;
+    jni_util::clear(env);
+    jni_util::drop(env, {list, base});
+}
+
+bool box_shaped(JNIEnv* env, jclass cls) {
+    return jni_util::fields_of_type(env, cls, "D").size() == 6 && jni_util::map_doubles(env, cls, box_fids, 6);
+}
+
+void resolve_bounds(JNIEnv* env, jobject entity) {
+    bounds_resolved = true;
+    jclass base = jni_util::base_class(env, entity);
+
+    for(const jni_util::FieldInfo& field : jni_util::fields_of(jni_util::jvmti(env), base)) {
+        jclass type = !box_fid && game_type(field.sig) ? jni_util::load_class(env, base, jni_util::strip_sig(field.sig.c_str())) : nullptr;
+        box_fid = type && box_shaped(env, type) ? field.id : box_fid;
+        jni_util::drop(env, {type});
+    }
+
+    jni_util::clear(env);
+    env->DeleteLocalRef(base);
+}
+
+bool empty_marker(jvmtiEnv* jvmti, jclass cls) {
+    return jni_util::methods_of(jvmti, cls).empty() && jni_util::fields_of(jvmti, cls, false).empty();
+}
+
+bool mob_shaped(JNIEnv* env, jclass iface) {
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    jint count = 0;
+    jclass* parents = nullptr;
+
+    if(jvmti->GetImplementedInterfaces(iface, &count, &parents) != JVMTI_ERROR_NONE) {
+        return false;
+    }
+
+    bool shaped = count == 1 && empty_marker(jvmti, parents[0]) && !jni_util::fields_of(jvmti, iface, false).empty();
+
+    for(jint i = 0; i < count; i++) {
+        env->DeleteLocalRef(parents[i]);
+    }
+
+    jni_util::jfree(jvmti, parents);
+
+    return shaped;
+}
+
+jclass mob_interface_of(JNIEnv* env, jclass cls) {
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    jint count = 0;
+    jclass* interfaces = nullptr;
+    jclass found = nullptr;
+
+    if(jvmti->GetImplementedInterfaces(cls, &count, &interfaces) != JVMTI_ERROR_NONE) {
+        return nullptr;
+    }
+
+    for(jint i = 0; i < count; i++) {
+        if(!found && mob_shaped(env, interfaces[i])) {
+            found = static_cast<jclass>(env->NewGlobalRef(interfaces[i]));
+        }
+
+        env->DeleteLocalRef(interfaces[i]);
+    }
+
+    jni_util::jfree(jvmti, interfaces);
+
+    return found;
+}
+
+void learn_mob_type(JNIEnv* env, jclass cls) {
+    jni_util::walk_hierarchy(env, cls, [&](jclass current) {
+        mob_type = mob_interface_of(env, current);
+
+        return mob_type != nullptr;
+    });
+}
+
+bool stand_shaped(JNIEnv* env, jclass cls) {
+    std::map<std::string, int> counts;
+
+    for(const jni_util::FieldInfo& field : jni_util::fields_of(jni_util::jvmti(env), cls)) {
+        counts[field.sig] += game_type(field.sig) ? 1 : 0;
+    }
+
+    return std::any_of(counts.begin(), counts.end(), [](const auto& entry) {
+        return entry.second >= kStandPoses;
+    });
+}
+
+Kind classify(JNIEnv* env, jclass cls) {
+    if(!env->IsAssignableFrom(cls, living_class)) {
+        return Kind::Other;
+    }
+
+    if(player_class && env->IsAssignableFrom(cls, player_class)) {
+        return Kind::Player;
+    }
+
+    if(stand_shaped(env, cls)) {
+        return Kind::Other;
+    }
+
+    if(!mob_type) {
+        learn_mob_type(env, cls);
+    }
+
+    return mob_type && env->IsAssignableFrom(cls, mob_type) ? Kind::Mob : Kind::Animal;
+}
+
+bool reads_health(const std::vector<class_patch::Instruction>& code) {
+    int invokes = 0;
+    bool watcher = false;
+    bool slot = false;
+
+    for(const class_patch::Instruction& ins : code) {
+        invokes += ins.op >= 0xB6 && ins.op <= 0xB9 ? 1 : 0;
+        watcher = watcher || (ins.op >= 0xB6 && ins.desc == "(I)F");
+        slot = slot || ins.op == 0x10;
+    }
+
+    return invokes == 1 && watcher && slot;
+}
+
+bool reads_max_health(const std::vector<class_patch::Instruction>& code) {
+    bool attribute = std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0xB2;
+    });
+    bool narrows = std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0x90;
+    });
+
+    return attribute && narrows;
+}
+
+void resolve_health(JNIEnv* env) {
+    health_resolved = true;
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, living_class)) {
+        bool getter = method.sig == "()F" && !(method.mods & jni_util::kNoBody);
+        std::vector<class_patch::Instruction> code = getter ? class_patch::live_code(jvmti, living_class, method.id) : std::vector<class_patch::Instruction>();
+        health_mid = !health_mid && getter && reads_health(code) ? method.id : health_mid;
+        max_health_mid = !max_health_mid && getter && reads_max_health(code) ? method.id : max_health_mid;
+    }
+}
+
+bool armor_lookup(const std::vector<class_patch::Instruction>& code) {
+    return std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0x64;
+    });
+}
+
+void resolve_equipment(JNIEnv* env) {
+    equipment_resolved = true;
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    std::string sig = "(I)" + stack_sig;
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, player_class)) {
+        bool shaped = !equipment_mid && method.sig == sig && !(method.mods & jni_util::kNoBody);
+
+        if(shaped && armor_lookup(class_patch::live_code(jvmti, player_class, method.id))) {
+            equipment_mid = jni_util::method_id(env, living_class, method.name.c_str(), sig.c_str());
+        }
+    }
+}
+
+std::string int_put_after(const std::vector<class_patch::Instruction>& code, unsigned char prev) {
+    auto put = std::find_if(code.begin(), code.end(), [&](const class_patch::Instruction& ins) {
+        return ins.op == 0xB5 && ins.desc == "I" && ins.prev == prev;
+    });
+
+    return put != code.end() ? put->name : "";
+}
+
+jfieldID max_damage_field(JNIEnv* env, jclass item_base) {
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    std::string setter_sig = "(I)L" + jni_util::class_name(jvmti, item_base) + ";";
+    std::string limit;
+    std::vector<std::string> setters;
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, item_base)) {
+        bool ctor = method.name == "<init>" && method.sig == "()V";
+        bool setter = method.sig == setter_sig && !(method.mods & jni_util::kNoBody);
+        std::vector<class_patch::Instruction> code = ctor || setter ? class_patch::live_code(jvmti, item_base, method.id) : std::vector<class_patch::Instruction>();
+        limit = ctor ? int_put_after(code, kBipush) : limit;
+        setters.push_back(setter ? int_put_after(code, kIload1) : "");
+    }
+
+    auto found = std::find_if(setters.begin(), setters.end(), [&](const std::string& name) {
+        return !name.empty() && !limit.empty() && name != limit;
+    });
+
+    return found != setters.end() ? jni_util::field_id(env, item_base, found->c_str(), "I") : nullptr;
+}
+
+void probe_stack(JNIEnv* env, jclass stack_class, jclass item_base, jobject item) {
+    std::string sig = "(L" + jni_util::class_name(jni_util::jvmti(env), item_base) + ";II)V";
+    jmethodID ctor = jni_util::method_id(env, stack_class, "<init>", sig.c_str());
+    jobject probe = ctor ? env->NewObject(stack_class, ctor, item, kProbeCount, kProbeDamage) : nullptr;
+
+    if(jni_util::clear(env) || !probe) {
+        return;
+    }
+
+    for(const jni_util::FieldInfo& field : jni_util::fields_of(jni_util::jvmti(env), stack_class)) {
+        jint value = field.sig == "I" ? env->GetIntField(probe, field.id) : 0;
+        count_fid = value == kProbeCount ? field.id : count_fid;
+        damage_fid = value == kProbeDamage ? field.id : damage_fid;
+    }
+
+    env->DeleteLocalRef(probe);
+}
+
+void resolve_stack(JNIEnv* env, jobject stack, jobject item) {
+    stack_resolved = true;
+    jclass stack_class = env->GetObjectClass(stack);
+    jclass item_base = jni_util::base_class(env, item);
+    std::vector<jfieldID> stack_ints = jni_util::fields_of_type(env, stack_class, "I");
+    std::vector<jfieldID> item_ints = jni_util::fields_of_type(env, item_base, "I");
+    count_fid = stack_ints.size() >= 3 ? stack_ints[0] : nullptr;
+    damage_fid = stack_ints.size() >= 3 ? stack_ints[2] : nullptr;
+    max_damage_fid = max_damage_field(env, item_base);
+    max_damage_fid = max_damage_fid ? max_damage_fid : (item_ints.size() >= 2 ? item_ints[1] : nullptr);
+    probe_stack(env, stack_class, item_base, item);
+    jni_util::drop(env, {item_base, stack_class});
+}
+
+jclass chain_class(JNIEnv* env, jclass anchor, const std::vector<std::string>& chain, size_t from_top) {
+    if(chain.size() <= from_top) {
+        return nullptr;
+    }
+
+    jclass cls = jni_util::load_class(env, anchor, chain[chain.size() - 1 - from_top]);
+    jclass global = cls ? static_cast<jclass>(env->NewGlobalRef(cls)) : nullptr;
+    jni_util::drop(env, {cls});
+
+    return global;
+}
+
+void learn_types(JNIEnv* env) {
+    jobject self = Game::instance().local_player(env);
+
+    if(!self) {
+        return;
+    }
+
+    types_learned = true;
+    jclass cls = env->GetObjectClass(self);
+    std::vector<std::string> chain = jni_util::class_chain(env, cls);
+    living_class = chain_class(env, cls, chain, 1);
+    player_class = chain_class(env, cls, chain, 2);
+    jni_util::drop(env, {cls, self});
+}
+
 void resolve_blocks(JNIEnv* env, jobject mouse_over) {
     blocks_resolved = true;
-    jobject minecraft = Game::instance().minecraft();
-    jclass minecraft_class = env->GetObjectClass(minecraft);
     jclass hit_class = env->GetObjectClass(mouse_over);
-    world_fid = find_field(env, minecraft_class, kTheWorld, "");
-    jobject world = world_fid ? env->GetObjectField(minecraft, world_fid) : nullptr;
-    jclass world_class = world ? env->GetObjectClass(world) : nullptr;
+    jobject level = world(env);
+    jclass world_class = level ? env->GetObjectClass(level) : nullptr;
     get_block_state = world_class ? find_method(env, world_class, kGetBlockState, jni_util::one_object_param) : Found{};
 
     if(get_block_state.id) {
-        block_pos_fid = field_of_type(env, hit_class, get_block_state.sig.substr(1, get_block_state.sig.find(')') - 1));
+        block_pos_fid = jni_util::field_of_type(env, hit_class, get_block_state.sig.substr(1, get_block_state.sig.find(')') - 1));
     }
 
     if(!get_block_state.id && world_class) {
@@ -326,7 +786,7 @@ void resolve_blocks(JNIEnv* env, jobject mouse_over) {
         resolve_coords(env, hit_class);
     }
 
-    jni_util::drop(env, {world_class, world, hit_class, minecraft_class});
+    jni_util::drop(env, {world_class, level, hit_class});
 }
 
 jobject block_from_state(JNIEnv* env, jobject world, jobject mouse_over) {
@@ -369,6 +829,213 @@ int hurt_time(JNIEnv* env, jobject player) {
     return hurt_time_fid ? env->GetIntField(player, hurt_time_fid) : 0;
 }
 
+bool is_living(JNIEnv* env, jobject entity) {
+    if(!types_learned) {
+        learn_types(env);
+    }
+
+    return entity && living_class && env->IsInstanceOf(entity, living_class);
+}
+
+Kind kind_of(JNIEnv* env, jobject entity) {
+    if(!is_living(env, entity)) {
+        return Kind::Other;
+    }
+
+    jclass cls = env->GetObjectClass(entity);
+    auto known = std::find_if(known_kinds.begin(), known_kinds.end(), [&](const std::pair<jclass, Kind>& entry) {
+        return env->IsSameObject(entry.first, cls);
+    });
+    Kind kind = known != known_kinds.end() ? known->second : classify(env, cls);
+
+    if(known == known_kinds.end()) {
+        known_kinds.push_back({static_cast<jclass>(env->NewGlobalRef(cls)), kind});
+    }
+
+    env->DeleteLocalRef(cls);
+
+    return kind;
+}
+
+bool health(JNIEnv* env, jobject entity, float& hp, float& max) {
+    if(!is_living(env, entity)) {
+        return false;
+    }
+
+    if(!health_resolved) {
+        resolve_health(env);
+    }
+
+    hp = health_mid ? env->CallFloatMethod(entity, health_mid) : 0.0f;
+    max = max_health_mid ? env->CallFloatMethod(entity, max_health_mid) : 0.0f;
+
+    return !jni_util::clear(env) && health_mid;
+}
+
+jobject equipment(JNIEnv* env, jobject entity, int slot) {
+    if(!is_living(env, entity)) {
+        return nullptr;
+    }
+
+    if(!inventory_resolved) {
+        jobject self = Game::instance().local_player(env);
+        resolve_inventory(env, self);
+        jni_util::drop(env, {self});
+    }
+
+    if(!equipment_resolved && player_class) {
+        resolve_equipment(env);
+    }
+
+    jobject stack = equipment_mid ? env->CallObjectMethod(entity, equipment_mid, slot) : nullptr;
+
+    return jni_util::clear(env) ? nullptr : stack;
+}
+
+bool stack_info(JNIEnv* env, jobject stack, StackInfo& info) {
+    jobject item = item_of(env, stack);
+
+    if(!item) {
+        return false;
+    }
+
+    if(!stack_resolved) {
+        resolve_stack(env, stack, item);
+    }
+
+    info.id = item_id(env, item);
+    info.count = count_fid ? env->GetIntField(stack, count_fid) : 1;
+    info.damage = damage_fid ? env->GetIntField(stack, damage_fid) : 0;
+    info.max_damage = max_damage_fid ? env->GetIntField(item, max_damage_fid) : 0;
+    env->DeleteLocalRef(item);
+
+    return true;
+}
+
+jobject world(JNIEnv* env) {
+    jobject minecraft = Game::instance().minecraft();
+
+    if(!world_fid && minecraft) {
+        jclass cls = env->GetObjectClass(minecraft);
+        world_fid = find_field(env, cls, kTheWorld, "");
+        env->DeleteLocalRef(cls);
+    }
+
+    return world_fid ? env->GetObjectField(minecraft, world_fid) : nullptr;
+}
+
+int item_id(JNIEnv* env, jobject item) {
+    if(!item) {
+        return -1;
+    }
+
+    if(!item_id_resolved) {
+        resolve_item_id(env, item);
+    }
+
+    jint id = item_id_mid ? env->CallStaticIntMethod(item_class, item_id_mid, item) : -1;
+
+    return jni_util::clear(env) ? -1 : id;
+}
+
+const Rotations* rotations(JNIEnv* env, jobject entity) {
+    if(!angles_resolved) {
+        resolve_angles(env, entity);
+    }
+
+    return rotation_info.fids[PrevYaw] ? &rotation_info : nullptr;
+}
+
+bool view_angles(JNIEnv* env, jobject entity, float partial, float& yaw, float& pitch) {
+    const Rotations* found = rotations(env, entity);
+
+    if(!found) {
+        return false;
+    }
+
+    jfieldID* fids = rotation_info.fids;
+    float prev_yaw = env->GetFloatField(entity, fids[PrevYaw]);
+    float prev_pitch = env->GetFloatField(entity, fids[PrevPitch]);
+    yaw = prev_yaw + (env->GetFloatField(entity, fids[Yaw]) - prev_yaw) * partial;
+    pitch = prev_pitch + (env->GetFloatField(entity, fids[Pitch]) - prev_pitch) * partial;
+
+    return true;
+}
+
+jobject settings(JNIEnv* env) {
+    McNames& names = McNames::instance();
+    jobject minecraft = Game::instance().minecraft();
+    jclass minecraft_class = env->GetObjectClass(minecraft);
+    jfieldID fid = jni_util::field_id(env, minecraft_class, names.settings_field, names.settings_sig);
+    env->DeleteLocalRef(minecraft_class);
+
+    return fid ? env->GetObjectField(minecraft, fid) : nullptr;
+}
+
+int view_mode(JNIEnv* env) {
+    jfieldID fid = view_field(env);
+    jobject options = fid ? settings(env) : nullptr;
+    int mode = options ? env->GetIntField(options, fid) : 0;
+    jni_util::drop(env, {options});
+
+    return mode;
+}
+
+int use_count(JNIEnv* env, jobject player) {
+    if(!use_resolved) {
+        resolve_use_count(env, player);
+    }
+
+    return use_count_fid ? env->GetIntField(player, use_count_fid) : 0;
+}
+
+jobjectArray entities(JNIEnv* env, jobject world) {
+    if(!entities_resolved) {
+        resolve_entities(env, world);
+    }
+
+    jobject list = entities_fid && to_array ? env->GetObjectField(world, entities_fid) : nullptr;
+    auto array = list ? static_cast<jobjectArray>(env->CallObjectMethod(list, to_array)) : nullptr;
+    jni_util::drop(env, {list});
+
+    return jni_util::clear(env) ? nullptr : array;
+}
+
+bool bounds(JNIEnv* env, jobject entity, double min[3], double max[3]) {
+    if(!bounds_resolved) {
+        resolve_bounds(env, entity);
+    }
+
+    jobject box = box_fid ? env->GetObjectField(entity, box_fid) : nullptr;
+
+    if(!box) {
+        return false;
+    }
+
+    for(int k = 0; k < 3; k++) {
+        min[k] = env->GetDoubleField(box, box_fids[k]);
+        max[k] = env->GetDoubleField(box, box_fids[k + 3]);
+    }
+
+    env->DeleteLocalRef(box);
+
+    return true;
+}
+
+jfieldID view_field(JNIEnv* env) {
+    if(view_resolved) {
+        return view_fid;
+    }
+
+    view_resolved = true;
+    jobject options = settings(env);
+    jclass options_class = options ? env->GetObjectClass(options) : nullptr;
+    view_fid = options_class ? find_view_field(env, options_class) : nullptr;
+    jni_util::drop(env, {options_class, options});
+
+    return view_fid;
+}
+
 int held_slot(JNIEnv* env, jobject player) {
     jobject inventory = inventory_of(env, player);
     int slot = inventory ? env->GetIntField(inventory, current_fid) : -1;
@@ -405,19 +1072,19 @@ jobject block_under(JNIEnv* env, jobject mouse_over) {
         resolve_blocks(env, mouse_over);
     }
 
-    jobject world = world_fid ? env->GetObjectField(Game::instance().minecraft(), world_fid) : nullptr;
-    bool by_state = world && get_block_state.id && block_pos_fid;
-    bool by_coords = world && world_get_block.id && coord_fids[2];
-    jobject block = by_state ? block_from_state(env, world, mouse_over) : nullptr;
+    jobject level = world(env);
+    bool by_state = level && get_block_state.id && block_pos_fid;
+    bool by_coords = level && world_get_block.id && coord_fids[2];
+    jobject block = by_state ? block_from_state(env, level, mouse_over) : nullptr;
 
     if(by_coords) {
         jint x = env->GetIntField(mouse_over, coord_fids[0]);
         jint y = env->GetIntField(mouse_over, coord_fids[1]);
         jint z = env->GetIntField(mouse_over, coord_fids[2]);
-        block = env->CallObjectMethod(world, world_get_block.id, x, y, z);
+        block = env->CallObjectMethod(level, world_get_block.id, x, y, z);
     }
 
-    jni_util::drop(env, {world});
+    jni_util::drop(env, {level});
 
     return jni_util::clear(env) ? nullptr : block;
 }

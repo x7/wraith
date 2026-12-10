@@ -45,6 +45,7 @@ set(CLIENT_SOURCES
     jni/class_patch.cpp
     jni/mouse_over_patch.cpp
     jni/player.cpp
+    jni/world_render.cpp
     hooks/hook.cpp
     hooks/gl_util.cpp
     hooks/gl_hook.cpp
@@ -56,6 +57,7 @@ set(CLIENT_SOURCES
     modules/combat/left_clicker.cpp
     modules/combat/reach.cpp
     modules/combat/right_clicker.cpp
+    modules/combat/sprint_reset.cpp
     modules/combat/velocity.cpp
     modules/movement/instant_stop.cpp
     modules/movement/keep_sprint.cpp
@@ -71,6 +73,8 @@ set(CLIENT_SOURCES
     modules/utility/timer.cpp
     modules/visuals/anti_debuff.cpp
     modules/visuals/block_esp.cpp
+    modules/visuals/trajectories.cpp
+    modules/visuals/nametags.cpp
     modules/visuals/chams.cpp
     modules/visuals/freelook.cpp
     modules/visuals/gui.cpp

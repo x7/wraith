@@ -21,6 +21,7 @@ public:
     jobject current_screen(JNIEnv* env);
     jobject mouse_over(JNIEnv* env);
     Hit hit_of(JNIEnv* env, jobject mouse_over);
+    jobject hit_entity(JNIEnv* env, jobject mouse_over);
 
     bool is_ready() const {
         return ready;
@@ -43,6 +44,7 @@ private:
     bool hit_resolved = false;
     jfieldID mouse_over_fid = nullptr;
     jfieldID hit_type_fid = nullptr;
+    jfieldID hit_entity_fid = nullptr;
     jmethodID ordinal_mid = nullptr;
 
     void resolve_hit(JNIEnv* env);

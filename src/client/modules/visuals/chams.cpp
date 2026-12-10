@@ -4,6 +4,7 @@
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
+#include "../../jni/player.h"
 
 #include <string>
 #include <vector>
@@ -74,9 +75,6 @@ Gl gl;
 jvmtiEnv* patcher = nullptr;
 jclass manager = nullptr;
 jclass helper = nullptr;
-jclass living_class = nullptr;
-jclass player_class = nullptr;
-jclass mob_type = nullptr;
 jmethodID render_call = nullptr;
 bool wrapped = false;
 Boxing boxing;
@@ -86,7 +84,6 @@ jobject argentum_config = nullptr;
 jfieldID instancing_fid = nullptr;
 jboolean instancing_was = JNI_TRUE;
 bool holding_instancing = false;
-std::vector<jclass> seen_classes;
 std::string helper_name;
 std::string render_method;
 std::string render_desc;
@@ -101,101 +98,14 @@ bool resolve_gl() {
            load_gl("glActiveTexture", "glActiveTextureARB", gl.active_texture) && load_gl("glMultiTexCoord2f", "glMultiTexCoord2fARB", gl.tex_coord);
 }
 
-bool empty_marker(jvmtiEnv* jvmti, jclass cls) {
-    return jni_util::methods_of(jvmti, cls).empty() && jni_util::fields_of(jvmti, cls, false).empty();
-}
-
-bool mob_shaped(JNIEnv* env, jclass iface) {
-    jvmtiEnv* jvmti = jni_util::jvmti(env);
-    jint count = 0;
-    jclass* parents = nullptr;
-
-    if(jvmti->GetImplementedInterfaces(iface, &count, &parents) != JVMTI_ERROR_NONE) {
-        return false;
-    }
-
-    bool shaped = count == 1 && empty_marker(jvmti, parents[0]) && !jni_util::fields_of(jvmti, iface, false).empty();
-
-    for(jint i = 0; i < count; i++) {
-        env->DeleteLocalRef(parents[i]);
-    }
-
-    jni_util::jfree(jvmti, parents);
-
-    return shaped;
-}
-
-jclass mob_interface_of(JNIEnv* env, jclass cls) {
-    jvmtiEnv* jvmti = jni_util::jvmti(env);
-    jint count = 0;
-    jclass* interfaces = nullptr;
-    jclass found = nullptr;
-
-    if(jvmti->GetImplementedInterfaces(cls, &count, &interfaces) != JVMTI_ERROR_NONE) {
-        return nullptr;
-    }
-
-    for(jint i = 0; i < count; i++) {
-        if(!found && mob_shaped(env, interfaces[i])) {
-            found = static_cast<jclass>(env->NewGlobalRef(interfaces[i]));
-        }
-
-        env->DeleteLocalRef(interfaces[i]);
-    }
-
-    jni_util::jfree(jvmti, interfaces);
-
-    return found;
-}
-
-bool seen(JNIEnv* env, jclass cls) {
-    for(jclass known : seen_classes) {
-        if(env->IsSameObject(known, cls)) {
-            return true;
-        }
-    }
-
-    seen_classes.push_back(static_cast<jclass>(env->NewGlobalRef(cls)));
-
-    return false;
-}
-
-void learn_mob_type(JNIEnv* env, jobject entity) {
-    jclass cls = env->GetObjectClass(entity);
-
-    if(!seen(env, cls)) {
-        jni_util::walk_hierarchy(env, cls, [&](jclass current) {
-            mob_type = mob_interface_of(env, current);
-
-            return mob_type != nullptr;
-        });
-    }
-
-    env->DeleteLocalRef(cls);
-}
-
-bool is_mob(JNIEnv* env, jobject entity) {
-    if(!mob_type) {
-        learn_mob_type(env, entity);
-    }
-
-    return mob_type && env->IsInstanceOf(entity, mob_type);
-}
-
 bool wanted(JNIEnv* env, jobject entity) {
     if(!active) {
         return false;
     }
 
-    if(env->IsInstanceOf(entity, player_class)) {
-        return true;
-    }
+    player::Kind kind = player::kind_of(env, entity);
 
-    if((!show_mobs && !show_animals) || !env->IsInstanceOf(entity, living_class)) {
-        return false;
-    }
-
-    return is_mob(env, entity) ? show_mobs : show_animals;
+    return kind == player::Kind::Player || (kind == player::Kind::Mob && show_mobs) || (kind == player::Kind::Animal && show_animals);
 }
 
 void read_lightmap(float* coords) {
@@ -372,28 +282,6 @@ void hold_instancing(JNIEnv* env, bool hold) {
     holding_instancing = hold;
 }
 
-jclass chain_class(JNIEnv* env, const std::vector<std::string>& chain, size_t from_top) {
-    if(chain.size() <= from_top) {
-        return nullptr;
-    }
-
-    jclass cls = jni_util::load_class(env, manager, chain[chain.size() - 1 - from_top]);
-    jclass global = cls ? static_cast<jclass>(env->NewGlobalRef(cls)) : nullptr;
-    jni_util::drop(env, {cls});
-
-    return global;
-}
-
-bool learn_entity_types(JNIEnv* env, jobject player) {
-    jclass cls = env->GetObjectClass(player);
-    std::vector<std::string> chain = jni_util::class_chain(env, cls);
-    env->DeleteLocalRef(cls);
-    living_class = chain_class(env, chain, 1);
-    player_class = chain_class(env, chain, 2);
-
-    return living_class && player_class;
-}
-
 bool define_helper(JNIEnv* env) {
     helper_name = jni_util::class_name(patcher, manager) + "$Chams";
     helper = class_patch::native_helper(env, manager, helper_name, {
@@ -481,7 +369,7 @@ bool ready(JNIEnv* env, jobject player) {
 
     bool found = find_manager(env, player) && (!wrapped || learn_boxing(env));
 
-    if(!found || !learn_entity_types(env, player) || !define_helper(env)) {
+    if(!found || !define_helper(env)) {
         wraith_log << "[Wraith] Chams: entity renderer not found" << std::endl;
 
         return false;

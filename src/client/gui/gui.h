@@ -93,6 +93,10 @@ public:
         return font_small;
     }
 
+    ImFont* title_font() const {
+        return font_title;
+    }
+
     ImVec2 position() const {
         return window_pos;
     }

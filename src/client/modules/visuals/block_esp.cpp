@@ -1,9 +1,10 @@
 #include "../module.h"
-#include "../../core/gl.h"
 #include "../../core/log.h"
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
+#include "../../jni/player.h"
+#include "../../jni/world_render.h"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +12,6 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -63,12 +63,6 @@ Module create() {
 
 RegisterModule registration(create);
 
-enum class State {
-    Unknown,
-    Ready,
-    Unavailable
-};
-
 struct Found {
     int x;
     int y;
@@ -76,70 +70,21 @@ struct Found {
     int kind;
 };
 
-struct Gl {
-    void (*push_attrib)(unsigned) = nullptr;
-    void (*pop_attrib)() = nullptr;
-    void (*enable)(unsigned) = nullptr;
-    void (*disable)(unsigned) = nullptr;
-    void (*begin)(unsigned) = nullptr;
-    void (*end)() = nullptr;
-    void (*vertex)(double, double, double) = nullptr;
-    void (*color)(float, float, float, float) = nullptr;
-    void (*line_width)(float) = nullptr;
-    void (*blend_func)(unsigned, unsigned) = nullptr;
-    void (*get_integer)(unsigned, int*) = nullptr;
-    void (*active_texture)(unsigned) = nullptr;
-    void (*depth_mask)(unsigned char) = nullptr;
-};
-
-struct Hook {
-    jclass cls = nullptr;
-    std::string method;
-    std::string sig;
-    const char* native;
-    uint8_t load_partial;
-    void* fn;
-};
-
-constexpr unsigned kSavedBits = 0x2000 | 0x0004 | 0x0001 | 0x4000 | 0x0100;
-constexpr unsigned kDepthTest = 0x0B71;
-constexpr unsigned kTexture2d = 0x0DE1;
-constexpr unsigned kLines = 0x0001;
-constexpr unsigned kBlend = 0x0BE2;
-constexpr unsigned kSrcAlpha = 0x0302;
-constexpr unsigned kOneMinusSrcAlpha = 0x0303;
-constexpr unsigned kActiveTexture = 0x84E0;
-constexpr unsigned kLightmapUnit = 0x84C1;
-constexpr unsigned kOffCaps[] = {0x0B50, 0x0B60, 0x0B44, 0x0BC0};
-constexpr int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
 constexpr double kGrow = 0.02;
 constexpr float kAlpha = 0.9f;
 constexpr int kChunksPerUpdate = 4;
 constexpr int kSectionSize = 4096;
 constexpr int kMaxId = 4096;
-constexpr int kOriginWrites = 3;
-const char* kDrawSig = "(Ljava/lang/Object;F)V";
-const char* kForgeClient = "net/minecraftforge/client/MinecraftForgeClient";
 
 using ChunkKey = std::pair<int, int>;
 
-State state = State::Unknown;
-Gl gl;
-jvmtiEnv* patcher = nullptr;
-jclass helper = nullptr;
-jclass forge_client = nullptr;
-jmethodID forge_pass = nullptr;
+bool learned = false;
+jvmtiEnv* jvmti = nullptr;
 jobject world_ref = nullptr;
-jfieldID world_fid = nullptr;
 jfieldID sections_fid = nullptr;
 jfieldID data_fid = nullptr;
 jmethodID get_chunk = nullptr;
-jfieldID pos_fid[3] = {};
-jfieldID prev_fid[3] = {};
 bool wide = false;
-std::string helper_name;
-std::string entity_check;
-std::vector<std::string> viewer_chain;
 std::array<int8_t, kMaxId> kind_of;
 std::array<bool, kKindCount> shown = {};
 std::map<ChunkKey, std::vector<Found>> chunks;
@@ -149,14 +94,6 @@ bool active = false;
 float range = 32.0f;
 float thickness = 2.0f;
 
-bool resolve_gl() {
-    return load_gl("glPushAttrib", gl.push_attrib) && load_gl("glPopAttrib", gl.pop_attrib) && load_gl("glEnable", gl.enable) &&
-           load_gl("glDisable", gl.disable) && load_gl("glBegin", gl.begin) && load_gl("glEnd", gl.end) && load_gl("glVertex3d", gl.vertex) &&
-           load_gl("glColor4f", gl.color) && load_gl("glLineWidth", gl.line_width) && load_gl("glBlendFunc", gl.blend_func) &&
-           load_gl("glGetIntegerv", gl.get_integer) && load_gl("glActiveTexture", "glActiveTextureARB", gl.active_texture) &&
-           load_gl("glDepthMask", gl.depth_mask);
-}
-
 void build_kinds() {
     kind_of.fill(-1);
 
@@ -164,47 +101,6 @@ void build_kinds() {
         for(int id : kKinds[k].ids) {
             kind_of[id] = static_cast<int8_t>(k);
         }
-    }
-}
-
-void begin_lines(bool through) {
-    int unit = 0;
-    gl.get_integer(kActiveTexture, &unit);
-    gl.push_attrib(kSavedBits);
-    gl.active_texture(kLightmapUnit);
-    gl.disable(kTexture2d);
-    gl.active_texture(static_cast<unsigned>(unit));
-    gl.disable(kTexture2d);
-
-    for(unsigned cap : kOffCaps) {
-        gl.disable(cap);
-    }
-
-    (through ? gl.disable : gl.enable)(kDepthTest);
-    gl.depth_mask(0);
-    gl.enable(kBlend);
-    gl.blend_func(kSrcAlpha, kOneMinusSrcAlpha);
-    gl.line_width(thickness);
-    gl.begin(kLines);
-}
-
-void end_lines() {
-    gl.end();
-    gl.pop_attrib();
-}
-
-void draw_box(double x, double y, double z) {
-    double corners[8][3];
-
-    for(int i = 0; i < 8; i++) {
-        corners[i][0] = x + ((i & 1) ? 1.0 + kGrow : -kGrow);
-        corners[i][1] = y + ((i & 2) ? 1.0 + kGrow : -kGrow);
-        corners[i][2] = z + ((i & 4) ? 1.0 + kGrow : -kGrow);
-    }
-
-    for(const auto& edge : kEdges) {
-        gl.vertex(corners[edge[0]][0], corners[edge[0]][1], corners[edge[0]][2]);
-        gl.vertex(corners[edge[1]][0], corners[edge[1]][1], corners[edge[1]][2]);
     }
 }
 
@@ -220,60 +116,33 @@ void draw_chunk(const std::vector<Found>& found, const double* cam) {
             continue;
         }
 
-        const float* rgb = kKinds[block.kind].color;
-        gl.color(rgb[0], rgb[1], rgb[2], kAlpha);
-        draw_box(dx, dy, dz);
+        double min[3] = {dx - kGrow, dy - kGrow, dz - kGrow};
+        double max[3] = {dx + 1.0 + kGrow, dy + 1.0 + kGrow, dz + 1.0 + kGrow};
+        world_render::color(kKinds[block.kind].color, kAlpha);
+        world_render::box(min, max);
     }
 }
 
-void draw(JNIEnv* env, jobject viewer, jfloat partial, bool through) {
-    if(!active || !viewer) {
+void draw(JNIEnv*, const world_render::View& view) {
+    if(!active) {
         return;
-    }
-
-    double cam[3];
-
-    for(int k = 0; k < 3; k++) {
-        double prev = env->GetDoubleField(viewer, prev_fid[k]);
-        cam[k] = prev + (env->GetDoubleField(viewer, pos_fid[k]) - prev) * partial;
     }
 
     std::lock_guard<std::mutex> lock(chunks_mutex);
-    begin_lines(through);
+    world_render::begin_lines(view.through, thickness);
 
     for(const auto& entry : chunks) {
-        draw_chunk(entry.second, cam);
+        draw_chunk(entry.second, view.cam);
     }
 
-    end_lines();
+    world_render::end_lines();
 }
-
-bool forge_later_pass(JNIEnv* env) {
-    return forge_pass && env->CallStaticIntMethod(forge_client, forge_pass) > 0;
-}
-
-void JNICALL native_draw_through(JNIEnv* env, jclass, jobject viewer, jfloat partial) {
-    if(forge_later_pass(env)) {
-        return;
-    }
-
-    draw(env, viewer, partial, true);
-}
-
-void JNICALL native_draw_visible(JNIEnv* env, jclass, jobject viewer, jfloat partial) {
-    draw(env, viewer, partial, false);
-}
-
-Hook hooks[] = {
-    {nullptr, "", "", "draw_through", 0x25, reinterpret_cast<void*>(native_draw_through)},
-    {nullptr, "", "", "draw_visible", 0x24, reinterpret_cast<void*>(native_draw_visible)},
-};
 
 bool learn_section(JNIEnv* env, jclass cls) {
     int ints = 0;
     std::vector<jni_util::FieldInfo> arrays;
 
-    for(const jni_util::FieldInfo& field : jni_util::fields_of(patcher, cls)) {
+    for(const jni_util::FieldInfo& field : jni_util::fields_of(jvmti, cls)) {
         ints += field.sig == "I" ? 1 : 0;
 
         if(field.sig == "[C" || field.sig == "[B") {
@@ -292,7 +161,7 @@ bool learn_section(JNIEnv* env, jclass cls) {
 }
 
 bool learn_chunk(JNIEnv* env, jclass cls) {
-    for(const jni_util::FieldInfo& field : jni_util::fields_of(patcher, cls)) {
+    for(const jni_util::FieldInfo& field : jni_util::fields_of(jvmti, cls)) {
         if(field.sig.rfind("[L", 0) != 0) {
             continue;
         }
@@ -320,7 +189,7 @@ bool shifts(const std::vector<class_patch::Instruction>& code) {
 bool chunk_getter(JNIEnv* env, jclass cls, const jni_util::MethodInfo& method) {
     bool shaped = method.sig.rfind("(II)L", 0) == 0 && !(method.mods & jni_util::kNoBody);
 
-    if(!shaped || shifts(class_patch::live_code(patcher, cls, method.id))) {
+    if(!shaped || shifts(class_patch::live_code(jvmti, cls, method.id))) {
         return false;
     }
 
@@ -335,7 +204,7 @@ bool chunk_getter(JNIEnv* env, jclass cls, const jni_util::MethodInfo& method) {
 bool world_class(JNIEnv* env, jclass start) {
     bool found = false;
     jni_util::walk_hierarchy(env, start, [&](jclass cls) {
-        for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, cls)) {
+        for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
             found = found || chunk_getter(env, cls, method);
         }
 
@@ -345,232 +214,21 @@ bool world_class(JNIEnv* env, jclass start) {
     return found;
 }
 
-bool learn_world(JNIEnv* env) {
-    jobject minecraft = Game::instance().minecraft();
-    jclass cls = env->GetObjectClass(minecraft);
-
-    for(const jni_util::FieldInfo& field : jni_util::fields_of(patcher, cls)) {
-        bool game_object = !world_fid && field.sig[0] == 'L' && field.sig.rfind("Ljava/", 0) != 0;
-        jobject value = game_object ? env->GetObjectField(minecraft, field.id) : nullptr;
-        jclass value_class = value ? env->GetObjectClass(value) : nullptr;
-        world_fid = value_class && world_class(env, value_class) ? field.id : world_fid;
-        jni_util::drop(env, {value_class, value});
+bool learn(JNIEnv* env) {
+    if(learned) {
+        return get_chunk != nullptr;
     }
 
-    env->DeleteLocalRef(cls);
-
-    return world_fid != nullptr;
-}
-
-std::vector<std::string> distance_fields(const std::vector<class_patch::Instruction>& code, const std::string& owner) {
-    std::vector<std::string> names;
-
-    for(size_t i = 0; i + 1 < code.size() && names.size() < 3; i++) {
-        bool loads = code[i + 1].op == 0x27 || code[i + 1].op == 0x29 || code[i + 1].op == 0x18;
-
-        if(code[i].op == 0xB4 && code[i].owner == owner && code[i].desc == "D" && loads) {
-            names.push_back(code[i].name);
-        }
-    }
-
-    return names;
-}
-
-void collect_prev(const std::vector<class_patch::Instruction>& code, const std::string& owner, const std::vector<std::string>& pos,
-    std::vector<std::string>& prev) {
-    for(size_t i = 0; i + 2 < code.size(); i++) {
-        auto axis = std::find(pos.begin(), pos.end(), code[i].name);
-        size_t next = code[i + 1].op == 0x5D ? i + 2 : i + 1;
-        bool pair = code[i].op == 0xB5 && code[i].owner == owner && axis != pos.end() && code[next].op == 0xB5 && code[next].owner == owner;
-
-        if(pair && code[next].desc == "D" && prev[axis - pos.begin()].empty()) {
-            prev[axis - pos.begin()] = code[next].name;
-        }
-    }
-}
-
-bool learn_positions(JNIEnv* env, jclass entity) {
-    std::string owner = jni_util::class_name(patcher, entity);
-    std::vector<jni_util::MethodInfo> methods = jni_util::methods_of(patcher, entity);
-    std::vector<std::string> pos;
-    std::vector<std::string> prev(3);
-
-    for(const jni_util::MethodInfo& method : methods) {
-        if(pos.size() != 3 && method.sig == "(DDD)D" && !(method.mods & jni_util::kNoBody)) {
-            pos = distance_fields(class_patch::live_code(patcher, entity, method.id), owner);
-        }
-    }
-
-    if(pos.size() != 3) {
-        return false;
-    }
-
-    for(const jni_util::MethodInfo& method : methods) {
-        if(!(method.mods & jni_util::kNoBody)) {
-            collect_prev(class_patch::live_code(patcher, entity, method.id), owner, pos, prev);
-        }
-    }
-
-    for(int k = 0; k < 3; k++) {
-        pos_fid[k] = jni_util::field_id(env, entity, pos[k].c_str(), "D");
-        prev_fid[k] = prev[k].empty() ? nullptr : jni_util::field_id(env, entity, prev[k].c_str(), "D");
-    }
-
-    return std::all_of(std::begin(pos_fid), std::end(pos_fid), [](jfieldID id) { return id != nullptr; }) &&
-           std::all_of(std::begin(prev_fid), std::end(prev_fid), [](jfieldID id) { return id != nullptr; });
-}
-
-bool entity_pass_sig(const std::string& sig) {
-    size_t split = sig.find(';');
-    bool shaped = sig.rfind("(L", 0) == 0 && sig.size() > 6 && sig.compare(sig.size() - 4, 4, ";F)V") == 0 &&
-                  std::count(sig.begin(), sig.end(), ';') == 2;
-
-    return shaped && std::find(viewer_chain.begin(), viewer_chain.end(), sig.substr(2, split - 2)) != viewer_chain.end();
-}
-
-bool particle_pass_sig(const std::string& sig) {
-    bool shaped = sig.rfind("(L", 0) == 0 && sig.size() > 6 && sig.compare(sig.size() - 4, 4, ";F)V") == 0 &&
-                  std::count(sig.begin(), sig.end(), ';') == 1;
-
-    return shaped && std::find(viewer_chain.begin(), viewer_chain.end(), sig.substr(2, sig.size() - 6)) != viewer_chain.end();
-}
-
-bool checks_entities(const std::vector<class_patch::Instruction>& code) {
-    return std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
-        return ins.op >= 0xB6 && ins.op <= 0xB9 && ins.desc == entity_check;
-    });
-}
-
-bool sets_view_origin(const std::vector<class_patch::Instruction>& code) {
-    auto writes = std::count_if(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
-        return ins.op == 0xB3 && ins.desc == "D";
-    });
-
-    return writes >= kOriginWrites;
-}
-
-bool learn_hook(JNIEnv* env, Hook& hook, bool (*sig_ok)(const std::string&), class_patch::CodeCheck code_ok) {
-    class_patch::FoundMethod found = class_patch::find_minecraft_method(env, patcher, sig_ok, code_ok);
-
-    if(!found.cls) {
-        return false;
-    }
-
-    hook.cls = static_cast<jclass>(env->NewGlobalRef(found.cls));
-    hook.method = found.name;
-    hook.sig = found.sig;
-    env->DeleteLocalRef(found.cls);
-
-    return true;
-}
-
-bool find_hooks(JNIEnv* env, jobject player) {
-    jclass cls = env->GetObjectClass(player);
-    jclass base = jni_util::base_class(env, player);
-    viewer_chain = jni_util::class_chain(env, cls);
-    entity_check = "(L" + jni_util::class_name(patcher, base) + ";F)Z";
-    jni_util::drop(env, {cls, base});
-    learn_hook(env, hooks[1], particle_pass_sig, sets_view_origin);
-
-    return learn_hook(env, hooks[0], entity_pass_sig, checks_entities);
-}
-
-void learn_forge(JNIEnv* env) {
-    jclass cls = jni_util::load_class(env, hooks[0].cls, kForgeClient);
-    jmethodID pass = cls ? env->GetStaticMethodID(cls, "getRenderPass", "()I") : nullptr;
-    forge_pass = jni_util::clear(env) ? nullptr : pass;
-    forge_client = forge_pass ? static_cast<jclass>(env->NewGlobalRef(cls)) : nullptr;
-    jni_util::drop(env, {cls});
-}
-
-bool define_helper(JNIEnv* env) {
-    helper_name = jni_util::class_name(patcher, hooks[0].cls) + "$BlockEsp";
-    helper = class_patch::native_helper(env, hooks[0].cls, helper_name, {
-        {hooks[0].native, kDrawSig, hooks[0].fn},
-        {hooks[1].native, kDrawSig, hooks[1].fn},
-    });
-
-    return helper != nullptr;
-}
-
-std::vector<unsigned char> patch_hook(const unsigned char* data, size_t length, const Hook& hook) {
-    class_patch::ClassInfo info;
-    size_t code_pos = class_patch::find_code(data, hook.method, hook.sig, info);
-
-    if(!code_pos) {
-        return {};
-    }
-
-    class_patch::ClassWriter pool(info.pool_count);
-    uint16_t draw_ref = pool.method_ref(pool.class_ref(helper_name), hook.native, kDrawSig);
-    std::vector<uint8_t> prefix = {
-        0x2B,
-        hook.load_partial,
-        0xB8, static_cast<uint8_t>(draw_ref >> 8), static_cast<uint8_t>(draw_ref),
-    };
-
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 2);
-}
-
-void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
-    jint length, const unsigned char* data, jint* new_length, unsigned char** new_data) {
-    if(!redefined || !helper) {
-        return;
-    }
-
-    for(const Hook& hook : hooks) {
-        if(hook.cls && env->IsSameObject(redefined, hook.cls)) {
-            class_patch::hand_back(jvmti, patch_hook(data, static_cast<size_t>(length), hook), new_length, new_data);
-
-            return;
-        }
-    }
-}
-
-bool setup(JNIEnv* env, jobject player) {
-    patcher = class_patch::create(env, on_class_file);
-
-    if(!patcher || !resolve_gl()) {
-        wraith_log << "[Wraith] Block ESP: OpenGL not found" << std::endl;
-
-        return false;
-    }
-
-    jclass entity = jni_util::base_class(env, player);
-    bool world = learn_world(env);
-    bool positions = learn_positions(env, entity);
-    env->DeleteLocalRef(entity);
-
-    if(!world || !positions || !find_hooks(env, player) || !define_helper(env)) {
-        wraith_log << "[Wraith] Block ESP: world=" << world << " positions=" << positions << " render pass=" << (hooks[0].cls != nullptr) << std::endl;
-
-        return false;
-    }
-
+    learned = true;
+    jvmti = jni_util::jvmti(env);
+    jobject world = player::world(env);
+    jclass cls = world ? env->GetObjectClass(world) : nullptr;
+    bool found = cls && world_class(env, cls);
+    jni_util::drop(env, {cls, world});
     build_kinds();
-    learn_forge(env);
-    bool ok = class_patch::retransform(env, patcher, hooks[0].cls);
-    bool visible = hooks[1].cls && class_patch::retransform(env, patcher, hooks[1].cls);
-    wraith_log << "[Wraith] Block ESP: patched " << helper_name << " wide=" << wide << " visible pass=" << visible << " forge=" << (forge_pass != nullptr) << " ok=" << ok << std::endl;
+    wraith_log << "[Wraith] Block ESP: chunks=" << found << " wide=" << wide << std::endl;
 
-    return ok;
-}
-
-bool ready(JNIEnv* env) {
-    if(state != State::Unknown) {
-        return state == State::Ready;
-    }
-
-    jobject player = Game::instance().local_player(env);
-
-    if(!player) {
-        return false;
-    }
-
-    state = setup(env, player) ? State::Ready : State::Unavailable;
-    env->DeleteLocalRef(player);
-
-    return state == State::Ready;
+    return found;
 }
 
 void scan_section(JNIEnv* env, jobject section, int bx, int by, int bz, std::vector<Found>& found) {
@@ -642,8 +300,10 @@ void prune(int pcx, int pcz, int radius) {
 }
 
 void scan_around(JNIEnv* env, jobject world, jobject player) {
-    int pcx = static_cast<int>(std::floor(env->GetDoubleField(player, pos_fid[0]) / 16.0));
-    int pcz = static_cast<int>(std::floor(env->GetDoubleField(player, pos_fid[2]) / 16.0));
+    double pos[3];
+    world_render::position(env, player, 1.0f, pos);
+    int pcx = static_cast<int>(std::floor(pos[0] / 16.0));
+    int pcz = static_cast<int>(std::floor(pos[2] / 16.0));
     int radius = static_cast<int>(std::ceil(range / 16.0f));
     int side = radius * 2 + 1;
 
@@ -660,7 +320,7 @@ void scan_around(JNIEnv* env, jobject world, jobject player) {
 }
 
 void update(JNIEnv* env, Module& module, bool) {
-    active = module.enabled && ready(env);
+    active = module.enabled && world_render::ready(env, draw) && learn(env);
     range = module.setting("Range")->float_val;
     thickness = module.setting("Thickness")->float_val;
 
@@ -668,7 +328,7 @@ void update(JNIEnv* env, Module& module, bool) {
         shown[k] = module.setting(kKinds[k].name)->bool_val;
     }
 
-    jobject world = active ? env->GetObjectField(Game::instance().minecraft(), world_fid) : nullptr;
+    jobject world = active ? player::world(env) : nullptr;
     jobject player = world ? Game::instance().local_player(env) : nullptr;
 
     if(player) {

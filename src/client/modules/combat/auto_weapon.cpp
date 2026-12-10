@@ -38,14 +38,7 @@ Clock::time_point wait_start;
 Clock::time_point last_hit;
 
 bool string_mentions(JNIEnv* env, jobject text, const std::string& word) {
-    const char* chars = text ? env->GetStringUTFChars(static_cast<jstring>(text), nullptr) : nullptr;
-
-    if(!chars) {
-        return false;
-    }
-
-    std::string lower = chars;
-    env->ReleaseStringUTFChars(static_cast<jstring>(text), chars);
+    std::string lower = jni_util::to_string(env, text);
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });

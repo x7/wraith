@@ -226,6 +226,9 @@ void Game::resolve_hit(JNIEnv* env) {
     mouse_over_fid = jni_util::field_id(env, minecraft_class, names.object_mouse_over_field, names.object_mouse_over_sig);
     hit_type_fid = jni_util::field_id(env, hit_class, names.hit_type_field, names.hit_type_sig);
     ordinal_mid = jni_util::method_id(env, enum_class, "ordinal", "()I");
+    std::string entity_sig = names.entity_class ? "L" + std::string(names.entity_class) + ";" : "";
+    hit_entity_fid = hit_class && !entity_sig.empty() ? jni_util::field_of_type(env, hit_class, entity_sig) : nullptr;
+
     hit_resolved = true;
     jni_util::drop(env, {enum_class, hit_class, minecraft_class});
 }
@@ -248,6 +251,10 @@ Hit Game::hit_of(JNIEnv* env, jobject mouse_over) {
     }
 
     return static_cast<Hit>(kind);
+}
+
+jobject Game::hit_entity(JNIEnv* env, jobject mouse_over) {
+    return mouse_over && hit_entity_fid ? env->GetObjectField(mouse_over, hit_entity_fid) : nullptr;
 }
 
 void chat::queue(const std::string& message) {

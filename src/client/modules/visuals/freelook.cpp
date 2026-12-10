@@ -3,7 +3,7 @@
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
-#include "../../jni/mc_mappings.h"
+#include "../../jni/player.h"
 
 #include <algorithm>
 #include <string>
@@ -11,6 +11,13 @@
 
 namespace wraith {
 namespace {
+using player::Rotation;
+using player::Pitch;
+using player::Yaw;
+using player::PrevPitch;
+using player::PrevYaw;
+using player::RotationCount;
+
 void update(JNIEnv* env, Module& module, bool playing);
 
 Module create() {
@@ -26,30 +33,10 @@ Module create() {
 
 RegisterModule registration(create);
 
-enum Rotation {
-    Pitch,
-    Yaw,
-    PrevPitch,
-    PrevYaw,
-    RotationCount
-};
-
 enum class State {
     Unknown,
     Ready,
     Unavailable
-};
-
-const Names kThirdPerson = {
-    .mcp = "thirdPersonView",
-    .srg = "field_74320_O",
-    .oneclient = "f_33865429",
-    .cheatbreaker_1_7_10 = "IlllIlIllllIIIIIIIlIlIllI",
-    .cheatbreaker_1_8_9 = "IlIlIllllIIllIllIIIlIIIll",
-    .fabric_1_7_10 = "field_949",
-    .fabric_1_8_9 = "field_949",
-    .vanilla_1_7_10 = "aw",
-    .vanilla_1_8_9 = "aB",
 };
 
 const char* kViewNatives[RotationCount] = {"pitch", "yaw", "prev_pitch", "prev_yaw"};
@@ -180,39 +167,6 @@ int named_rotation(const std::string& name) {
     return -1;
 }
 
-std::vector<std::string> float_reads(const std::vector<class_patch::Instruction>& code, const std::string& owner) {
-    std::vector<std::string> names;
-
-    for(const class_patch::Instruction& ins : code) {
-        bool own = ins.op == 0xB4 && ins.desc == "F" && ins.owner == owner;
-        bool fresh = own && std::find(names.begin(), names.end(), ins.name) == names.end();
-
-        if(fresh) {
-            names.push_back(ins.name);
-        }
-    }
-
-    return names;
-}
-
-bool learn_rotations(const std::vector<class_patch::Instruction>& code, const std::string& owner) {
-    int turn_steps = 0;
-
-    for(const class_patch::Instruction& ins : code) {
-        turn_steps += ins.op == 0x14 && ins.number == 0.15 ? 1 : 0;
-    }
-
-    std::vector<std::string> names = float_reads(code, owner);
-
-    if(turn_steps != 2 || names.size() != RotationCount) {
-        return false;
-    }
-
-    std::copy(names.begin(), names.end(), rotation_names);
-
-    return true;
-}
-
 void learn_player_chain(JNIEnv* env, jobject player) {
     jclass cls = env->GetObjectClass(player);
     player_chain = jni_util::class_chain(env, cls);
@@ -221,30 +175,20 @@ void learn_player_chain(JNIEnv* env, jobject player) {
 
 bool find_set_angles(JNIEnv* env, jobject player) {
     learn_player_chain(env, player);
+    const player::Rotations* found = player::rotations(env, player);
+
+    if(!found) {
+        return false;
+    }
+
+    set_angles = found->method;
+    std::copy(found->names, found->names + RotationCount, rotation_names);
+    std::copy(found->fids, found->fids + RotationCount, rotation_fids);
     jclass base = jni_util::base_class(env, player);
-    std::string owner = jni_util::class_name(patcher, base);
-    int matches = 0;
-
-    for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, base)) {
-        bool candidate = method.sig == "(FF)V" && !(method.mods & jni_util::kNoBody);
-
-        if(candidate && learn_rotations(class_patch::live_code(patcher, base, method.id), owner)) {
-            set_angles = method.name;
-            matches++;
-        }
-    }
-
-    for(int i = 0; i < RotationCount && matches == 1; i++) {
-        rotation_fids[i] = env->GetFieldID(base, rotation_names[i].c_str(), "F");
-    }
-
-    if(matches == 1 && !jni_util::clear(env) && rotation_fids[PrevYaw]) {
-        entity = static_cast<jclass>(env->NewGlobalRef(base));
-    }
-
+    entity = static_cast<jclass>(env->NewGlobalRef(base));
     env->DeleteLocalRef(base);
 
-    return entity != nullptr;
+    return true;
 }
 
 bool orients_camera(const std::vector<class_patch::Instruction>& code) {
@@ -418,42 +362,6 @@ void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobje
     }
 }
 
-jfieldID find_view_field(JNIEnv* env, jclass settings_class) {
-    std::vector<jni_util::FieldInfo> fields = jni_util::fields_of(patcher, settings_class);
-    std::vector<const char*> names = name_candidates(kThirdPerson);
-    size_t file_pos = fields.size();
-
-    for(size_t i = 0; i < fields.size(); i++) {
-        bool named = std::find(names.begin(), names.end(), fields[i].name) != names.end();
-
-        if(named && fields[i].sig == "I") {
-            return fields[i].id;
-        }
-
-        if(fields[i].sig == "Ljava/io/File;" && file_pos == fields.size()) {
-            file_pos = i;
-        }
-    }
-
-    for(size_t i = file_pos + 2; i + 1 < fields.size(); i++) {
-        if(fields[i].sig == "I" && fields[i - 1].sig == "Z" && fields[i + 1].sig == "Z") {
-            return fields[i].id;
-        }
-    }
-
-    return nullptr;
-}
-
-jobject settings(JNIEnv* env) {
-    McNames& names = McNames::instance();
-    jobject minecraft = Game::instance().minecraft();
-    jclass minecraft_class = env->GetObjectClass(minecraft);
-    jfieldID fid = jni_util::field_id(env, minecraft_class, names.settings_field, names.settings_sig);
-    env->DeleteLocalRef(minecraft_class);
-
-    return fid ? env->GetObjectField(minecraft, fid) : nullptr;
-}
-
 bool ready(JNIEnv* env, jobject player) {
     if(state != State::Unknown) {
         return state == State::Ready;
@@ -461,10 +369,7 @@ bool ready(JNIEnv* env, jobject player) {
 
     state = State::Unavailable;
     patcher = class_patch::create(env, on_class_file);
-    jobject options = patcher ? settings(env) : nullptr;
-    jclass options_class = options ? env->GetObjectClass(options) : nullptr;
-    view_fid = options_class ? find_view_field(env, options_class) : nullptr;
-    jni_util::drop(env, {options_class, options});
+    view_fid = patcher ? player::view_field(env) : nullptr;
 
     if(!view_fid || !find_set_angles(env, player) || !find_orient_camera(env) || !define_helper(env)) {
         wraith_log << "[Wraith] Freelook: camera code not found (view=" << (view_fid != nullptr) << " entity=" << (entity != nullptr)
@@ -481,7 +386,7 @@ bool ready(JNIEnv* env, jobject player) {
 }
 
 void set_view(JNIEnv* env, jint view) {
-    jobject options = settings(env);
+    jobject options = player::settings(env);
 
     if(options) {
         env->SetIntField(options, view_fid, view);
@@ -498,9 +403,7 @@ void start(JNIEnv* env, jobject player) {
     player_ref = env->NewGlobalRef(player);
     camera_yaw = env->GetFloatField(player, rotation_fids[Yaw]);
     camera_pitch = env->GetFloatField(player, rotation_fids[Pitch]);
-    jobject options = settings(env);
-    saved_view = options ? env->GetIntField(options, view_fid) : 0;
-    jni_util::drop(env, {options});
+    saved_view = player::view_mode(env);
     set_view(env, 1);
     looking = true;
 }

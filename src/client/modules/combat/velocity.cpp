@@ -258,12 +258,7 @@ void release_jump(JNIEnv* env) {
     }
 
     jumping = false;
-    Input& input = Input::instance();
-    jobject key = input.keybind("key.jump");
-
-    if(key) {
-        input.set_keybind_down(env, key, input.keybind_held(env, key));
-    }
+    Input::instance().release_keybind(env, "key.jump");
 }
 
 bool fresh_hit(JNIEnv* env, jobject player) {

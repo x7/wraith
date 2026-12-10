@@ -127,10 +127,69 @@ jfieldID field_id(JNIEnv* env, jclass cls, const char* name, const char* sig) {
     return clear(env) ? nullptr : id;
 }
 
+std::vector<jfieldID> fields_of_type(JNIEnv* env, jclass cls, const std::string& sig) {
+    std::vector<jfieldID> found;
+
+    for(const FieldInfo& field : fields_of(jvmti(env), cls)) {
+        if(field.sig == sig) {
+            found.push_back(field.id);
+        }
+    }
+
+    return found;
+}
+
+bool map_doubles(JNIEnv* env, jclass cls, jfieldID* out, int count) {
+    std::string sig = "(" + std::string(count, 'D') + ")V";
+    jmethodID ctor = method_id(env, cls, "<init>", sig.c_str());
+    std::vector<jvalue> args(count);
+
+    for(int i = 0; i < count; i++) {
+        args[i].d = i + 1.0;
+    }
+
+    jobject probe = ctor ? env->NewObjectA(cls, ctor, args.data()) : nullptr;
+
+    if(clear(env) || !probe) {
+        return false;
+    }
+
+    for(const FieldInfo& field : fields_of(jvmti(env), cls)) {
+        int slot = field.sig == "D" ? static_cast<int>(env->GetDoubleField(probe, field.id)) - 1 : -1;
+
+        if(slot >= 0 && slot < count) {
+            out[slot] = field.id;
+        }
+    }
+
+    env->DeleteLocalRef(probe);
+
+    return std::all_of(out, out + count, [](jfieldID id) {
+        return id != nullptr;
+    });
+}
+
+jfieldID field_of_type(JNIEnv* env, jclass cls, const std::string& sig) {
+    std::vector<jfieldID> found = fields_of_type(env, cls, sig);
+
+    return found.empty() ? nullptr : found[0];
+}
+
 jmethodID method_id(JNIEnv* env, jclass cls, const char* name, const char* sig) {
     jmethodID id = cls && name && sig ? env->GetMethodID(cls, name, sig) : nullptr;
 
     return clear(env) ? nullptr : id;
+}
+
+std::string to_string(JNIEnv* env, jobject text) {
+    const char* chars = text ? env->GetStringUTFChars(static_cast<jstring>(text), nullptr) : nullptr;
+    std::string ret = chars ? chars : "";
+
+    if(chars) {
+        env->ReleaseStringUTFChars(static_cast<jstring>(text), chars);
+    }
+
+    return ret;
 }
 
 std::string strip_sig(const char* sig) {

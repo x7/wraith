@@ -581,12 +581,7 @@ void Input::init_jni(JNIEnv* env) {
     for(const jni_util::FieldInfo& field : settings_fields) {
         jobject bind = field.sig == keybind_sig ? env->GetObjectField(settings, field.id) : nullptr;
         jstring text = !jni_util::clear(env) && bind ? static_cast<jstring>(env->GetObjectField(bind, description_fid)) : nullptr;
-        const char* chars = !jni_util::clear(env) && text ? env->GetStringUTFChars(text, nullptr) : nullptr;
-        std::string description = chars ? chars : "";
-
-        if(chars) {
-            env->ReleaseStringUTFChars(text, chars);
-        }
+        std::string description = !jni_util::clear(env) ? jni_util::to_string(env, text) : "";
 
         if(!description.empty() && !keybinds.count(description)) {
             keybinds[description] = env->NewGlobalRef(bind);
@@ -752,6 +747,14 @@ void Input::set_keybind_down(JNIEnv* env, jobject binding, bool down) {
 
     if(keybind_pressed_fid) {
         env->SetBooleanField(binding, keybind_pressed_fid, down);
+    }
+}
+
+void Input::release_keybind(JNIEnv* env, const std::string& description) {
+    jobject binding = keybind(description);
+
+    if(binding) {
+        set_keybind_down(env, binding, keybind_held(env, binding));
     }
 }
 
