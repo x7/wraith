@@ -10,14 +10,14 @@
 #include "../modules/module.h"
 
 #include <imgui.h>
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 #include <X11/Xutil.h>
 #endif
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <dlfcn.h>
+#include "../platform/dynamic.h"
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -38,7 +38,7 @@ constexpr int kGlfwCursorNormal = 0x00034001;
 constexpr int kGlfwCursorDisabled = 0x00034003;
 constexpr const char* kScreenClassName = "WraithScreen";
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 const unsigned int kLockMasks[] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
 #endif
 const KeySym kUnbindableKeys[] = {NoSymbol, XK_Shift_L, XK_Control_L, XK_Control_R, XK_Alt_L, XK_Alt_R, XK_Super_L, XK_Super_R};
@@ -71,7 +71,7 @@ std::mutex scroll_mutex;
 double pending_scroll = 0.0;
 ScrollCallback original_scroll_callback = nullptr;
 void* scroll_window = nullptr;
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 bool grab_failed = false;
 
 int on_grab_error(Display*, XErrorEvent*) {
@@ -125,8 +125,8 @@ const GlfwApi& glfw() {
         return glfw_api;
     }
 
-#ifdef __APPLE__
-    std::vector<void*> handles = gl_util::loaded_libraries({"libglfw.dylib", "libglfw.3.dylib"}, {"glfw"});
+#if defined(__APPLE__) || defined(_WIN32)
+    std::vector<void*> handles = gl_util::loaded_libraries({"libglfw.dylib", "libglfw.3.dylib", "glfw.dll", "glfw3.dll"}, {"glfw"});
 #else
     std::vector<void*> handles = gl_util::loaded_libraries({"libglfw.so", "libglfw.so.3"}, {"libglfw.so"});
 #endif
@@ -204,7 +204,7 @@ void Input::update(Display* x_display, Window window) {
     ConfigManager& config = ConfigManager::instance();
     display = x_display;
     std::memcpy(previous_keys, current_keys, sizeof(current_keys));
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     native::query_keys(current_keys);
 #else
     XQueryKeymap(x_display, current_keys);
@@ -227,7 +227,7 @@ void Input::update(Display* x_display, Window window) {
     Window child;
     int root_x, root_y, window_x, window_y;
     unsigned int mask = 0;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     native::pointer(window_x, window_y, mask);
 #else
     XQueryPointer(x_display, DefaultRootWindow(x_display), &root, &child, &root_x, &root_y, &window_x, &window_y, &mask);
@@ -415,7 +415,7 @@ void Input::update(Display* x_display, Window window) {
     Window next_root;
     Window next_child;
     unsigned int next_mask;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     if(feed_mouse) {
         native::pointer(mouse_x, mouse_y, mask);
     }
@@ -443,12 +443,12 @@ void Input::update(Display* x_display, Window window) {
         raw_down[i] = feed_mouse ? io.MouseDown[i] : held[i];
     }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     float scroll = native::scroll();
 #else
     float scroll = 0.0f;
 #endif
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
     XEvent scroll_event;
 
     while(feed_mouse && XCheckIfEvent(x_display, &scroll_event, is_scroll_event, nullptr)) {
@@ -814,7 +814,7 @@ bool Input::check(const char* keymap, KeySym key) const {
         return false;
     }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     KeyCode code = native::keycode(key);
     if(code == 255) {
         return false;
@@ -827,7 +827,7 @@ bool Input::check(const char* keymap, KeySym key) const {
 }
 
 void Input::grab(KeySym key, bool& grabbed, bool wanted) {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
 
     grabbed = wanted;
 #else

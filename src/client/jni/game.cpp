@@ -4,7 +4,7 @@
 #include "mc_mappings.h"
 #include "../core/log.h"
 
-#include <dlfcn.h>
+#include "../platform/dynamic.h"
 #include <iterator>
 #include <mutex>
 #include <vector>

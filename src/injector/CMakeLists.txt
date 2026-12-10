@@ -1,4 +1,4 @@
-if(NOT APPLE)
+if(NOT APPLE AND NOT WIN32)
     find_package(X11 REQUIRED)
 endif()
 
@@ -24,6 +24,10 @@ set(INJECTOR_SOURCES
 if(APPLE)
     list(APPEND INJECTOR_SOURCES platform/macos.cpp gui/injector_gui_macos.mm)
     target_sources(imgui-injector PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_osx.mm)
+elseif(WIN32)
+    list(APPEND INJECTOR_SOURCES platform/windows.cpp gui/injector_gui_windows.cpp)
+    target_sources(imgui-injector PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp)
+    target_link_libraries(imgui-injector PUBLIC glfw)
 else()
     list(APPEND INJECTOR_SOURCES platform/linux.cpp)
 endif()
@@ -43,4 +47,8 @@ target_link_libraries(wraith-injector PRIVATE
 
 if(APPLE)
     target_link_libraries(wraith-injector PRIVATE "-framework Cocoa" "-framework OpenGL" "-framework Carbon" "-framework GameController" "-framework Security")
+endif()
+
+if(WIN32)
+    target_link_libraries(wraith-injector PRIVATE glfw opengl32 user32)
 endif()

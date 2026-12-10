@@ -5,7 +5,13 @@
 
 namespace wraith::platform {
 std::filesystem::path status_path(int pid) {
-    const char* home = std::getenv("HOME");
+    const char* home = std::getenv(
+#ifdef _WIN32
+            "USERPROFILE"
+#else
+            "HOME"
+#endif
+        );
 
     return std::filesystem::path(home ? home : "/tmp") / ".wraith" / ("injection-" + std::to_string(pid) + ".status");
 }

@@ -5,12 +5,12 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstring>
-#include <dlfcn.h>
+#include "../../client/platform/dynamic.h"
 #include <iostream>
 #include <iterator>
 #include <thread>
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #endif
@@ -20,7 +20,7 @@
 
 namespace wraith {
 namespace {
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 using GLXContext = struct __GLXcontextRec*;
 #endif
 
@@ -30,7 +30,9 @@ constexpr float kRowHeight = 54.0f;
 constexpr float kButtonHeight = 40.0f;
 constexpr float kMinInjectMs = 600.0f;
 constexpr auto kRescanEvery = std::chrono::milliseconds(800);
-#ifdef __APPLE__
+#ifdef _WIN32
+constexpr const char* kFailMessage = "Injection failed. Check JVM architecture and process access.";
+#elif defined(__APPLE__)
 constexpr const char* kFailMessage = "Injection failed. Check debugger access and JVM architecture.";
 #else
 constexpr const char* kFailMessage = "Injection failed. Check ptrace_scope or run with more permissions.";
@@ -51,7 +53,7 @@ constexpr ImU32 kGreen = IM_COL32(74, 222, 128, 255);
 constexpr ImU32 kGreenFill = IM_COL32(22, 101, 52, 255);
 constexpr ImU32 kRed = IM_COL32(248, 113, 113, 255);
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 constexpr int kGlxNone = 0;
 constexpr int kGlxRgba = 4;
 constexpr int kGlxDoubleBuffer = 5;
@@ -104,7 +106,7 @@ const ClientInfo kClients[] = {
     {"Vanilla", "Vanilla", icon_vanilla},
 };
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 GlFunctions gl;
 
 template<typename T> void load(T& function, const char* name) {
@@ -166,7 +168,7 @@ InjectorGui::~InjectorGui() {
         ImGui::DestroyContext();
     }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     shutdown_window();
 #else
     if(display && glx_context && gl.destroy_context) {
@@ -191,7 +193,7 @@ InjectorGui::~InjectorGui() {
 }
 
 bool InjectorGui::init() {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     if(!init_window()) {
         return false;
     }
@@ -303,7 +305,7 @@ bool InjectorGui::init() {
     return true;
 }
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 bool InjectorGui::handle_event(const XEvent& event, Atom wm_delete) {
     XKeyEvent key_event = event.xkey;
     Window child = 0;

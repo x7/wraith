@@ -1,5 +1,5 @@
 #pragma once
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
 using KeySym = unsigned long;
 using KeyCode = unsigned char;
 using Display = void;

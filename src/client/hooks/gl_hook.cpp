@@ -1,5 +1,5 @@
 #include "gl_hook.h"
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 #include "focus.h"
 #endif
 #include "gl_util.h"
@@ -12,12 +12,14 @@
 #include "../jni/jni_util.h"
 
 #include <cstdio>
-#include <ctime>
+#include <chrono>
 
 #ifdef __APPLE__
 #include <OpenGL/OpenGL.h>
 #import <Cocoa/Cocoa.h>
 #include <objc/runtime.h>
+#elif defined(_WIN32)
+#include <windows.h>
 #else
 #include <X11/Xlib.h>
 #endif
@@ -82,6 +84,9 @@ public:
         return reinterpret_cast<T>(original_method);
     }
 };
+#elif defined(_WIN32)
+using SwapBuffers = BOOL (WINAPI *)(HDC);
+using SwapHook = InlineHook;
 #else
 using SwapBuffers = void (*)(Display*, GLXDrawable);
 using SwapHook = InlineHook;
@@ -112,7 +117,7 @@ SwapHook swap_hook;
 GlFunctions gl;
 bool imgui_ready = false;
 int gl_major = 0;
-timespec last_frame = {};
+std::chrono::steady_clock::time_point last_frame = {};
 
 template<typename T> void load(T& function, const char* name) {
     function = reinterpret_cast<T>(gl_util::resolve(name));
@@ -200,13 +205,10 @@ void update_frame_timing() {
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = viewport_size();
 
-    timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-
-    if(last_frame.tv_sec != 0) {
-        float delta_time =
-            static_cast<float>(now.tv_sec - last_frame.tv_sec) + static_cast<float>(now.tv_nsec - last_frame.tv_nsec) * 1e-9f;
-        io.DeltaTime = delta_time > 0.0f && delta_time < 0.1f ? delta_time : 1.0f / 60.0f;
+    auto now = std::chrono::steady_clock::now();
+    if(last_frame.time_since_epoch().count()) {
+        float delta = std::chrono::duration<float>(now - last_frame).count();
+        io.DeltaTime = delta > 0 && delta < 0.1f ? delta : 1.0f / 60.0f;
     }
 
     last_frame = now;
@@ -289,7 +291,7 @@ void render_imgui() {
     restore_gl_state(state);
 }
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 Window input_window(Display* display, GLXDrawable drawable) {
     Window focused = 0;
     int revert = 0;
@@ -332,10 +334,10 @@ void shutdown() {
     gl = {};
 
     Input::instance().reset();
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     native::remove_input();
 #endif
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
     focus::reset();
 #endif
     Game::instance().release();
@@ -343,7 +345,7 @@ void shutdown() {
     Gui::instance().reset();
 }
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 void unload(Display* display, GLXDrawable drawable) {
     auto original_swap = reinterpret_cast<SwapBuffers>(swap_hook.target());
 
@@ -375,6 +377,26 @@ void hooked_swap_buffers(Display* display, GLXDrawable drawable) {
     render_imgui();
     swap_hook.original<SwapBuffers>()(display, drawable);
 }
+#elif defined(_WIN32)
+BOOL WINAPI hooked_swap_buffers(HDC dc) {
+    auto original = swap_hook.original<SwapBuffers>();
+    if(!wglGetCurrentContext()) return original(dc);
+    if(!imgui_ready) init_imgui();
+    if(Gui::instance().should_unload()) {
+        auto target = reinterpret_cast<SwapBuffers>(swap_hook.target());
+        shutdown();
+        wraith_reset();
+        return target(dc);
+    }
+    update_frame_timing();
+    Input& input = Input::instance();
+    input.set_game_focused(native::focused());
+    input.update(reinterpret_cast<Display*>(1), 0);
+    tick_game();
+    render_imgui();
+    wraith_rendered();
+    return original(dc);
+}
 #else
 void hooked_swap_buffers(id context, SEL selector) {
     auto original = swap_hook.original<SwapBuffers>();
@@ -404,6 +426,8 @@ void hooked_swap_buffers(id context, SEL selector) {
 bool install() {
 #ifdef __APPLE__
     void* target = gl_util::resolve("CGLFlushDrawable");
+#elif defined(_WIN32)
+    void* target = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "SwapBuffers"));
 #else
     void* target = gl_util::resolve("glXSwapBuffers");
 #endif
@@ -420,7 +444,7 @@ bool install() {
         return false;
     }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     native::install_input();
 #endif
     wraith_log << "[Wraith] Buffer swap hooked at " << target << std::endl;

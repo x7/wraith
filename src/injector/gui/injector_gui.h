@@ -11,7 +11,7 @@
 
 #include <imgui.h>
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 #include <X11/Xlib.h>
 #endif
 
@@ -37,7 +37,7 @@ private:
         Failed
     };
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     void* native_pool = nullptr;
     void* native_window = nullptr;
     void* native_context = nullptr;
@@ -77,7 +77,7 @@ private:
     ImFont* font_small = nullptr;
     std::unordered_map<std::string, ImTextureID> icon_textures;
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
     bool handle_event(const XEvent& event, Atom wm_delete);
 #endif
     void scan_processes();

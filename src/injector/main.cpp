@@ -11,7 +11,9 @@
 namespace fs = std::filesystem;
 
 namespace {
-#ifdef __APPLE__
+#ifdef _WIN32
+constexpr const char* kLibraryName = "wraith-client.dll";
+#elif defined(__APPLE__)
 constexpr const char* kLibraryName = "libwraith-client.dylib";
 #else
 constexpr const char* kLibraryName = "libwraith-client.so";
@@ -34,6 +36,7 @@ std::string find_library() {
     const fs::path candidates[] = {
         executable_folder / kLibraryName,
         executable_folder / ".." / "client" / kLibraryName,
+        executable_folder / ".." / ".." / "client" / executable_folder.filename() / kLibraryName,
         executable_folder / ".." / ".." / "src" / "client" / kLibraryName,
     };
 

@@ -10,7 +10,12 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#ifdef _WIN32
+#include <windows.h>
+#define getpid GetCurrentProcessId
+#else
 #include <unistd.h>
+#endif
 #include <thread>
 
 namespace wraith {
@@ -22,7 +27,13 @@ static std::atomic<bool> frame_reported{false};
 
 static void write_status(const char* status) {
     try {
-        const char* home_directory = std::getenv("HOME");
+        const char* home_directory = std::getenv(
+#ifdef _WIN32
+            "USERPROFILE"
+#else
+            "HOME"
+#endif
+        );
         std::filesystem::path wraith_directory = std::filesystem::path(home_directory ? home_directory : "/tmp") / ".wraith";
         std::filesystem::create_directories(wraith_directory);
         auto status_path = wraith_directory / ("injection-" + std::to_string(getpid()) + ".status");
@@ -31,7 +42,11 @@ static void write_status(const char* status) {
             std::ofstream status_file(temporary_path);
             status_file << status << '\n';
         }
+        #ifdef _WIN32
+        MoveFileExW(std::filesystem::path(temporary_path).c_str(), status_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
         std::filesystem::rename(temporary_path, status_path);
+#endif
     } catch(...) {
     }
 }
@@ -76,7 +91,7 @@ extern "C" void wraith_init() {
     }).detach();
 }
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 __attribute__((constructor)) static void on_library_loaded() {
     std::thread([]() {
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -84,4 +99,19 @@ __attribute__((constructor)) static void on_library_loaded() {
     }).detach();
 }
 
+#endif
+
+#ifdef _WIN32
+extern "C" __declspec(dllexport) DWORD WINAPI wraith_start(void*) {
+    Sleep(1000);
+    wraith_init();
+    return 0;
+}
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
+    if(reason == DLL_PROCESS_ATTACH) {
+        HANDLE thread = CreateThread(nullptr, 0, wraith_start, nullptr, 0, nullptr);
+        if(thread) CloseHandle(thread);
+    }
+    return TRUE;
+}
 #endif

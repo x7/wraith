@@ -40,7 +40,13 @@ private:
             return;
         }
 
-        const char* home = std::getenv("HOME");
+        const char* home = std::getenv(
+#ifdef _WIN32
+            "USERPROFILE"
+#else
+            "HOME"
+#endif
+        );
         std::filesystem::path folder = std::filesystem::path(home ? home : "/tmp") / ".wraith";
         std::filesystem::create_directories(folder);
         file.open(folder / "wraith.log", std::ios::out | std::ios::trunc);

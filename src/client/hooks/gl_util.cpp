@@ -2,17 +2,21 @@
 #include "../jni/game.h"
 #include "../jni/jni_util.h"
 
-#include <dlfcn.h>
+#include "../platform/dynamic.h"
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
+#ifdef _WIN32
+#include <tlhelp32.h>
+#endif
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
 
 namespace wraith::gl_util {
 namespace {
-using GetProcAddress = void* (*)(const unsigned char*);
+using GlGetProcAddress = void* (*)(const unsigned char*);
 
 void add_loaded(std::vector<void*>& handles, const std::string& path) {
     void* handle = dlopen(path.c_str(), RTLD_LAZY | RTLD_GLOBAL | RTLD_NOLOAD);
@@ -34,7 +38,9 @@ bool contains_any(const std::string& line, std::initializer_list<const char*> ke
 
 const std::vector<void*>& gl_libraries() {
     static std::vector<void*> handles = loaded_libraries(
-#ifdef __APPLE__
+#ifdef _WIN32
+        {"opengl32.dll", "gdi32.dll"}, {"opengl", "glfw", "lwjgl"});
+#elif defined(__APPLE__)
         {"/System/Library/Frameworks/OpenGL.framework/OpenGL"}, {"OpenGL", "glfw", "lwjgl"});
 #else
         {"libGL.so.1", "libGL.so", "libOpenGL.so.0", "libGLX.so.0", "libGLdispatch.so.0", "libGLX_nvidia.so.0", "libGLX_mesa.so.0"},
@@ -58,15 +64,21 @@ void* find_symbol(const char* name) {
     return symbol;
 }
 
-GetProcAddress proc_address() {
-    static GetProcAddress get_proc = nullptr;
+GlGetProcAddress proc_address() {
+    static GlGetProcAddress get_proc = nullptr;
 
     if(!get_proc) {
-        get_proc = reinterpret_cast<GetProcAddress>(find_symbol("glXGetProcAddressARB"));
+        get_proc = reinterpret_cast<GlGetProcAddress>(find_symbol(
+#ifdef _WIN32
+            "wglGetProcAddress"
+#else
+            "glXGetProcAddressARB"
+#endif
+        ));
     }
 
     if(!get_proc) {
-        get_proc = reinterpret_cast<GetProcAddress>(find_symbol("glXGetProcAddress"));
+        get_proc = reinterpret_cast<GlGetProcAddress>(find_symbol("glXGetProcAddress"));
     }
 
     return get_proc;
@@ -99,7 +111,16 @@ std::vector<void*> loaded_libraries(std::initializer_list<const char*> names, st
         add_loaded(handles, name);
     }
 
-#ifdef __APPLE__
+#ifdef _WIN32
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+    MODULEENTRY32W entry{sizeof(entry)};
+    if(snapshot != INVALID_HANDLE_VALUE) {
+        for(BOOL ok = Module32FirstW(snapshot, &entry); ok; ok = Module32NextW(snapshot, &entry)) {
+            if(contains_any(std::filesystem::path(entry.szExePath).string(), path_keywords)) handles.push_back(entry.hModule);
+        }
+        CloseHandle(snapshot);
+    }
+#elif defined(__APPLE__)
     for(uint32_t i = 0; i < _dyld_image_count(); ++i) {
         const char* path = _dyld_get_image_name(i);
         if(path && contains_any(path, path_keywords)) {
@@ -124,12 +145,13 @@ std::vector<void*> loaded_libraries(std::initializer_list<const char*> names, st
 
 void* resolve(const char* name) {
     void* function = from_lwjgl3(name);
-    GetProcAddress get_proc = proc_address();
+    GlGetProcAddress get_proc = proc_address();
 
     if(!function && get_proc) {
         function = get_proc(reinterpret_cast<const unsigned char*>(name));
     }
 
+    if(reinterpret_cast<uintptr_t>(function) <= 3 || function == reinterpret_cast<void*>(-1)) function = nullptr;
     return function ? function : find_symbol(name);
 }
 }

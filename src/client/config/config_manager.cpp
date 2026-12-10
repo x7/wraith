@@ -133,7 +133,13 @@ ConfigManager& ConfigManager::instance() {
 }
 
 std::string ConfigManager::profiles_dir() {
-    const char* home = std::getenv("HOME");
+    const char* home = std::getenv(
+#ifdef _WIN32
+            "USERPROFILE"
+#else
+            "HOME"
+#endif
+        );
     fs::path dir = fs::path(home ? home : "/tmp") / ".wraith" / "profiles";
     fs::create_directories(dir);
 
@@ -182,7 +188,7 @@ std::string ConfigManager::profile_for_bind(int key) {
 }
 
 void ConfigManager::open_profiles_folder() {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     native::open_folder(profiles_dir());
 #else
     std::string command = "xdg-open \"" + profiles_dir() + "\" &";
