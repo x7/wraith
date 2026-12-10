@@ -275,10 +275,7 @@ void simulate(JNIEnv* env, jobject world, jobject self, float partial, Point pos
 }
 
 const Projectile* held(JNIEnv* env, jobject self) {
-    jobject stack = player::hotbar_stack(env, self, player::held_slot(env, self));
-    jobject item = player::item_of(env, stack);
-    int id = player::item_id(env, item);
-    jni_util::drop(env, {item, stack});
+    int id = player::held_item(env, self);
 
     for(size_t i = 0; i < kProjectileCount; i++) {
         if(kProjectiles[i].id == id && shown[i]) {

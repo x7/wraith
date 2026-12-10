@@ -214,6 +214,14 @@ jobject Game::local_player(JNIEnv* env) {
     return read_object(env, minecraft_instance, player_fid);
 }
 
+bool Game::in_world(JNIEnv* env) {
+    jobject player = local_player(env);
+    bool found = player != nullptr;
+    jni_util::drop(env, {player});
+
+    return found;
+}
+
 jobject Game::current_screen(JNIEnv* env) {
     return read_object(env, minecraft_instance, screen_fid);
 }

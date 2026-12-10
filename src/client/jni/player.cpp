@@ -133,6 +133,7 @@ jmethodID item_id_mid = nullptr;
 
 bool use_resolved = false;
 jfieldID use_count_fid = nullptr;
+jfieldID in_use_fid = nullptr;
 bool entities_resolved = false;
 jfieldID entities_fid = nullptr;
 jmethodID to_array = nullptr;
@@ -465,16 +466,18 @@ jfieldID find_view_field(JNIEnv* env, jclass settings_class) {
 }
 
 jfieldID use_count_in(JNIEnv* env, jclass cls, const std::vector<class_patch::Instruction>& code) {
-    bool stores_stack = std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+    auto stack = std::find_if(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
         return ins.op == 0xB5 && ins.desc == stack_sig;
     });
     auto count = std::find_if(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
         return ins.op == 0xB5 && ins.desc == "I" && ins.prev == 0x1C;
     });
 
-    if(!stores_stack || count == code.end()) {
+    if(stack == code.end() || count == code.end()) {
         return nullptr;
     }
+
+    in_use_fid = jni_util::field_id(env, cls, stack->name.c_str(), stack_sig.c_str());
 
     return jni_util::field_id(env, cls, count->name.c_str(), "I");
 }
@@ -989,6 +992,24 @@ int use_count(JNIEnv* env, jobject player) {
     return use_count_fid ? env->GetIntField(player, use_count_fid) : 0;
 }
 
+bool clear_use(JNIEnv* env, jobject player) {
+    if(!use_resolved) {
+        resolve_use_count(env, player);
+    }
+
+    jobject stack = use_count_fid && in_use_fid ? env->GetObjectField(player, in_use_fid) : nullptr;
+
+    if(!stack) {
+        return false;
+    }
+
+    env->SetObjectField(player, in_use_fid, nullptr);
+    env->SetIntField(player, use_count_fid, 0);
+    env->DeleteLocalRef(stack);
+
+    return true;
+}
+
 jobjectArray entities(JNIEnv* env, jobject world) {
     if(!entities_resolved) {
         resolve_entities(env, world);
@@ -1001,12 +1022,16 @@ jobjectArray entities(JNIEnv* env, jobject world) {
     return jni_util::clear(env) ? nullptr : array;
 }
 
-bool bounds(JNIEnv* env, jobject entity, double min[3], double max[3]) {
+jobject box_of(JNIEnv* env, jobject entity) {
     if(!bounds_resolved) {
         resolve_bounds(env, entity);
     }
 
-    jobject box = box_fid ? env->GetObjectField(entity, box_fid) : nullptr;
+    return box_fid ? env->GetObjectField(entity, box_fid) : nullptr;
+}
+
+bool bounds(JNIEnv* env, jobject entity, double min[3], double max[3]) {
+    jobject box = box_of(env, entity);
 
     if(!box) {
         return false;
@@ -1065,6 +1090,15 @@ jobject hotbar_stack(JNIEnv* env, jobject player, int slot) {
 
 jobject item_of(JNIEnv* env, jobject stack) {
     return stack && item_fid ? env->GetObjectField(stack, item_fid) : nullptr;
+}
+
+int held_item(JNIEnv* env, jobject player) {
+    jobject stack = hotbar_stack(env, player, held_slot(env, player));
+    jobject item = item_of(env, stack);
+    int id = item_id(env, item);
+    jni_util::drop(env, {item, stack});
+
+    return id;
 }
 
 jobject block_under(JNIEnv* env, jobject mouse_over) {

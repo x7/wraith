@@ -18,6 +18,7 @@ public:
     void release();
     JNIEnv* env();
     jobject local_player(JNIEnv* env);
+    bool in_world(JNIEnv* env);
     jobject current_screen(JNIEnv* env);
     jobject mouse_over(JNIEnv* env);
     Hit hit_of(JNIEnv* env, jobject mouse_over);

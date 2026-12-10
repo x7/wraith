@@ -48,6 +48,7 @@ jobject settings(JNIEnv* env);
 jfieldID view_field(JNIEnv* env);
 int view_mode(JNIEnv* env);
 int use_count(JNIEnv* env, jobject player);
+bool clear_use(JNIEnv* env, jobject player);
 jobjectArray entities(JNIEnv* env, jobject world);
 bool bounds(JNIEnv* env, jobject entity, double min[3], double max[3]);
 bool health(JNIEnv* env, jobject entity, float& hp, float& max);
@@ -57,5 +58,7 @@ int held_slot(JNIEnv* env, jobject player);
 void select_slot(JNIEnv* env, jobject player, int slot);
 jobject hotbar_stack(JNIEnv* env, jobject player, int slot);
 jobject item_of(JNIEnv* env, jobject stack);
+int held_item(JNIEnv* env, jobject player);
+jobject box_of(JNIEnv* env, jobject entity);
 jobject block_under(JNIEnv* env, jobject mouse_over);
 }

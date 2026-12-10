@@ -42,6 +42,7 @@ set(CLIENT_SOURCES
     jni/game.cpp
     jni/mc_mappings.cpp
     jni/jni_util.cpp
+    jni/packet_hold.cpp
     jni/class_patch.cpp
     jni/mouse_over_patch.cpp
     jni/player.cpp
@@ -59,17 +60,22 @@ set(CLIENT_SOURCES
     modules/combat/right_clicker.cpp
     modules/combat/sprint_reset.cpp
     modules/combat/velocity.cpp
+    modules/combat/weapons.cpp
+    modules/movement/blink.cpp
     modules/movement/instant_stop.cpp
     modules/movement/keep_sprint.cpp
     modules/movement/no_jump_delay.cpp
     modules/movement/null_move.cpp
+    modules/movement/safe_walk.cpp
     modules/movement/sprint.cpp
     modules/utility/auto_tool.cpp
     modules/utility/fast_mine.cpp
     modules/utility/fast_place.cpp
+    modules/utility/fake_lag.cpp
     modules/utility/item_use_fix.cpp
     modules/utility/mouse_delay_fix.cpp
     modules/utility/no_hit_delay.cpp
+    modules/utility/no_use_delay.cpp
     modules/utility/timer.cpp
     modules/visuals/anti_debuff.cpp
     modules/visuals/block_esp.cpp

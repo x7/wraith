@@ -68,6 +68,14 @@ void drop(JNIEnv* env, std::initializer_list<jobject> refs) {
     }
 }
 
+void drop_global(JNIEnv* env, std::initializer_list<jobject> refs) {
+    for(jobject ref : refs) {
+        if(ref) {
+            env->DeleteGlobalRef(ref);
+        }
+    }
+}
+
 std::vector<FieldInfo> fields_of(jvmtiEnv* jvmti, jclass cls, bool instance_only) {
     std::vector<FieldInfo> fields;
     jint count = 0;

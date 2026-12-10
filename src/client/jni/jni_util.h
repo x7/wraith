@@ -30,6 +30,7 @@ void shutdown();
 bool clear(JNIEnv* env);
 void jfree(jvmtiEnv* jvmti, void* ptr);
 void drop(JNIEnv* env, std::initializer_list<jobject> refs);
+void drop_global(JNIEnv* env, std::initializer_list<jobject> refs);
 
 std::vector<FieldInfo> fields_of(jvmtiEnv* jvmti, jclass cls, bool instance_only = true);
 std::vector<MethodInfo> methods_of(jvmtiEnv* jvmti, jclass cls);
