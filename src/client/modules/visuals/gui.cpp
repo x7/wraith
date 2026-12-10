@@ -23,7 +23,13 @@ Module create() {
     module.category = "Visuals";
     module.description = "ClickGUI for module settings";
     module.bind_only = true;
+    Setting scale = make_slider("Scale", 100.0f, 75.0f, 150.0f, 5.0f);
+    scale.suffix = "%";
+    Setting dim = make_slider("Background Dim", 45.0f, 0.0f, 90.0f, 5.0f);
+    dim.suffix = "%";
     module.settings.push_back(make_toggle("Allow Input", false));
+    module.settings.push_back(scale);
+    module.settings.push_back(dim);
 
     return module;
 }
@@ -38,7 +44,9 @@ float frame_time() {
 }
 
 float animate(float current, float target, float speed) {
-    return current + (target - current) * std::min(speed * frame_time(), 1.0f);
+    float next = current + (target - current) * (1.0f - std::exp(-speed * frame_time()));
+
+    return std::fabs(target - next) < 0.0005f ? target : next;
 }
 
 float ease_out(float progress) {
@@ -93,6 +101,13 @@ ImU32 distance_color(float dist) {
     return dist >= 8.0f ? IM_COL32(255, 205, 55, 255) : IM_COL32(250, 75, 75, 255);
 }
 
+void scale_vertices(ImDrawList* draw_list, int start, ImVec2 pivot, float scale) {
+    for(int idx = start; idx < draw_list->VtxBuffer.Size; idx++) {
+        ImVec2& pos = draw_list->VtxBuffer[idx].pos;
+        pos = ImVec2(pivot.x + (pos.x - pivot.x) * scale, pivot.y + (pos.y - pivot.y) * scale);
+    }
+}
+
 ImVec2 offset(ImVec2 center, float x, float y) {
     return ImVec2(center.x + x, center.y + y);
 }
@@ -102,17 +117,17 @@ ImVec2 on_circle(ImVec2 center, float angle, float radius) {
 }
 
 void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, const char* text) {
-    draw_list->AddText(font, font->FontSize, pos, color, text);
+    draw_list->AddText(font, font->FontSize, ImVec2(std::round(pos.x), std::round(pos.y)), color, text);
 }
 
 void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float shadow_size, float opacity) {
-    const int passes = 6;
+    const int passes = 14;
 
     for(int i = passes; i >= 1; i--) {
         float progress = static_cast<float>(i) / passes;
         float expand = progress * shadow_size;
         float drop = progress * 4.0f;
-        float alpha = opacity * (1.0f - progress) * (1.0f - progress) * 255.0f;
+        float alpha = opacity * smooth(1.0f - progress) * 255.0f / passes * 3.0f;
 
         if(alpha >= 1.0f) {
             draw_list->AddRectFilled(ImVec2(min.x - expand, min.y - expand + drop), ImVec2(max.x + expand, max.y + expand + drop), IM_COL32(0, 0, 0, static_cast<int>(alpha)), rounding + expand);
@@ -137,12 +152,12 @@ void draw_gear(ImDrawList* draw_list, ImVec2 center, ImU32 color) {
     }
 
     draw_list->PathStroke(color, ImDrawFlags_Closed, 1.5f);
-    draw_list->AddCircle(center, 2.4f, color, 16, 1.5f);
+    draw_list->AddCircle(center, 2.4f, color, 0, 1.5f);
 }
 
 void draw_category_icon(ImDrawList* draw_list, const std::string& name, ImVec2 center, ImU32 color) {
     if(name == "Combat") {
-        draw_list->AddCircle(center, 5.0f, color, 16, 1.5f);
+        draw_list->AddCircle(center, 5.0f, color, 0, 1.5f);
         draw_list->AddLine(offset(center, 0.0f, -8.0f), offset(center, 0.0f, -3.0f), color, 1.5f);
         draw_list->AddLine(offset(center, 0.0f, 3.0f), offset(center, 0.0f, 8.0f), color, 1.5f);
         draw_list->AddLine(offset(center, -8.0f, 0.0f), offset(center, -3.0f, 0.0f), color, 1.5f);
@@ -194,6 +209,7 @@ const float kSliderWidth = 150.0f;
 const float kSliderHeight = 4.0f;
 const float kSettingRowHeight = 32.0f;
 const float kDropdownItemHeight = 28.0f;
+const float kScrollStep = 60.0f;
 
 struct ButtonColors {
     ImU32 background;
@@ -384,7 +400,52 @@ void draw_knob(ImDrawList* draw_list, ImVec2 knob, bool halo, bool strong) {
 
     draw_list->AddCircleFilled(ImVec2(knob.x, knob.y + 1.0f), 6.5f, IM_COL32(0, 0, 0, 60));
     draw_list->AddCircleFilled(knob, 6.5f, kWhite);
-    draw_list->AddCircle(knob, 6.5f, theme::accent, 20, 1.5f);
+    draw_list->AddCircle(knob, 6.5f, theme::accent, 0, 1.5f);
+}
+
+float gui_setting(const char* name, float fallback) {
+    Module* module = ModuleManager::instance().find("GUI");
+    Setting* setting = module ? module->setting(name) : nullptr;
+
+    return setting ? setting->float_val : fallback;
+}
+
+struct Zoom {
+    ImVec2 center;
+    float open;
+    float scale;
+};
+
+void scale_rect(ImVec4& rect, ImVec2 pivot, float scale) {
+    rect = ImVec4(pivot.x + (rect.x - pivot.x) * scale, pivot.y + (rect.y - pivot.y) * scale, pivot.x + (rect.z - pivot.x) * scale, pivot.y + (rect.w - pivot.y) * scale);
+}
+
+void zoom_list(ImDrawList* list, int start, const Zoom& zoom) {
+    scale_vertices(list, start, zoom.center, zoom.open);
+    scale_vertices(list, start, ImVec2(0.0f, 0.0f), zoom.scale);
+}
+
+void zoom_window(ImGuiWindow* window, const Zoom& zoom) {
+    zoom_list(window->DrawList, 0, zoom);
+
+    for(ImDrawCmd& cmd : window->DrawList->CmdBuffer) {
+        scale_rect(cmd.ClipRect, zoom.center, zoom.open);
+        scale_rect(cmd.ClipRect, ImVec2(0.0f, 0.0f), zoom.scale);
+    }
+}
+
+void zoom_gui(const Zoom& zoom) {
+    ImGuiWindow* root = ImGui::FindWindowByName("##wraith_main");
+
+    if((zoom.open == 1.0f && zoom.scale == 1.0f) || !root) {
+        return;
+    }
+
+    for(ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if(window->RootWindow == root && window->Active) {
+            zoom_window(window, zoom);
+        }
+    }
 }
 
 ImFont* add_font(ImFontAtlas* atlas, const unsigned char* data, unsigned int size, float pixels) {
@@ -433,6 +494,7 @@ void Gui::apply_theme() {
     style.ItemSpacing = ImVec2(8, 6);
     style.ItemInnerSpacing = ImVec2(6, 4);
     style.ScrollbarSize = 5.0f;
+    style.CircleTessellationMaxError = 0.15f;
 
     ImVec4* colors = style.Colors;
     colors[ImGuiCol_WindowBg] = to_vec(kClear);
@@ -451,6 +513,33 @@ void Gui::apply_theme() {
     font_title = add_font(atlas, quicksand_bold_ttf, quicksand_bold_ttf_size, 20.0f);
 }
 
+void Gui::set_position(ImVec2 pos) {
+    window_pos = pos;
+    window_placed = true;
+    ui_scale = gui_setting("Scale", 100.0f) / 100.0f;
+}
+
+void Gui::smooth_scroll(float& target) {
+    float wheel = ImGui::IsWindowHovered() ? ImGui::GetIO().MouseWheel : 0.0f;
+    bool dragging = ImGui::GetActiveID() == ImGui::GetWindowScrollbarID(ImGui::GetCurrentWindow(), ImGuiAxis_Y);
+    target = dragging ? ImGui::GetScrollY() : target - wheel * kScrollStep;
+    target = std::clamp(target, 0.0f, ImGui::GetScrollMaxY());
+    ImGui::SetScrollY(animate(ImGui::GetScrollY(), target, 18.0f));
+}
+
+void Gui::update_scale() {
+    float wanted = gui_setting("Scale", 100.0f) / 100.0f;
+
+    if(active_slider || wanted == ui_scale) {
+        return;
+    }
+
+    ImVec2 half(theme::win_w * 0.5f, theme::win_h * 0.5f);
+    ImVec2 center((window_pos.x + half.x) * ui_scale, (window_pos.y + half.y) * ui_scale);
+    window_pos = ImVec2(center.x / wanted - half.x, center.y / wanted - half.y);
+    ui_scale = wanted;
+}
+
 void Gui::render() {
     ModuleManager& manager = ModuleManager::instance();
     ConfigManager& config = ConfigManager::instance();
@@ -462,7 +551,8 @@ void Gui::render() {
 
     Input& input = Input::instance();
     ImGuiIO& io = ImGui::GetIO();
-    io.MouseDrawCursor = visible && input.system_cursor_hidden(Game::instance().env());
+    bool soft_cursor = visible && input.system_cursor_hidden(Game::instance().env());
+    io.MouseDrawCursor = false;
 
     if(!visible) {
         open_alpha = 0.0f;
@@ -490,10 +580,13 @@ void Gui::render() {
 
     open_alpha = animate(open_alpha, 1.0f, 14.0f);
     open_scale = animate(open_scale, 1.0f, 12.0f);
+    update_scale();
 
-    ImVec2 display = io.DisplaySize;
-    ImVec2 size(theme::win_w * open_scale, theme::win_h * open_scale);
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), display, IM_COL32(0, 0, 0, static_cast<int>(120.0f * open_alpha)));
+    ImVec2 display(io.DisplaySize.x / ui_scale, io.DisplaySize.y / ui_scale);
+    ImVec2 size(theme::win_w, theme::win_h);
+    float dim = gui_setting("Background Dim", 45.0f) / 100.0f;
+    ImDrawList* backdrop = ImGui::GetBackgroundDrawList();
+    backdrop->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, static_cast<int>(255.0f * dim * open_alpha)));
 
     dragging_window = dragging_window && input.raw_mouse_down(0);
 
@@ -523,9 +616,10 @@ void Gui::render() {
     ImVec2 max(pos.x + window_size.x, pos.y + window_size.y);
     float sidebar_right = pos.x + theme::sidebar_w;
 
-    draw_shadow(draw_list, pos, max, 0.0f, 30.0f, 0.55f * open_alpha);
-    draw_list->AddRectFilled(pos, max, theme::bg);
-    draw_list->AddRectFilled(pos, ImVec2(sidebar_right, max.y), theme::sidebar);
+    int shadow_start = backdrop->VtxBuffer.Size;
+    draw_shadow(backdrop, pos, max, theme::window_round, 30.0f, 0.55f * open_alpha);
+    draw_list->AddRectFilled(pos, max, theme::bg, theme::window_round);
+    draw_list->AddRectFilled(pos, ImVec2(sidebar_right, max.y), theme::sidebar, theme::window_round, ImDrawFlags_RoundCornersLeft);
     draw_list->AddLine(ImVec2(sidebar_right, pos.y), ImVec2(sidebar_right, max.y), theme::border);
 
     float search_width = configs_tab ? 0.0f : kSearchWidth;
@@ -569,21 +663,6 @@ void Gui::render() {
         configs_tab = true;
     }
 
-    ImVec2 chip_min(item_x, pos.y + window_size.y - 96.0f);
-    ImVec2 chip_max(chip_min.x + theme::sidebar_w - 20.0f, chip_min.y + 48.0f);
-    bool chip_hovered = inside(mouse, chip_min, chip_max);
-    bool profile_loaded = !config.current().empty();
-    std::string profile_shown = fit_text(font_bold, profile_loaded ? config.current() : "None", chip_max.x - chip_min.x - 40.0f);
-
-    box(draw_list, chip_min, chip_max, chip_hovered ? theme::panel_hover : theme::panel, chip_hovered ? theme::border_hi : theme::border, theme::frame_round);
-    put_text(draw_list, font_small, ImVec2(chip_min.x + 14.0f, chip_min.y + 9.0f), theme::dim, "PROFILE");
-    put_text(draw_list, font_bold, ImVec2(chip_min.x + 14.0f, chip_min.y + 24.0f), profile_loaded ? theme::text : theme::muted, profile_shown.c_str());
-    draw_list->AddCircleFilled(ImVec2(chip_max.x - 14.0f, (chip_min.y + chip_max.y) * 0.5f), 3.0f, profile_loaded ? theme::green : theme::dim);
-
-    if(chip_hovered && clicked) {
-        configs_tab = true;
-    }
-
     ImVec2 unload_min(item_x, pos.y + window_size.y - 44.0f);
     ImVec2 unload_max(unload_min.x + theme::sidebar_w - 20.0f, unload_min.y + 32.0f);
     bool unload_hovered = inside(mouse, unload_min, unload_max);
@@ -617,7 +696,7 @@ void Gui::render() {
     if(!configs_tab) {
         ImVec2 glass(search_min.x + 15.0f, search_min.y + search_height * 0.5f);
         box(draw_list, search_min, search_max, theme::sunken, inside(mouse, search_min, search_max) ? theme::border_hi : theme::border, theme::frame_round);
-        draw_list->AddCircle(ImVec2(glass.x - 1.0f, glass.y - 1.0f), 4.5f, theme::dim, 14, 1.5f);
+        draw_list->AddCircle(ImVec2(glass.x - 1.0f, glass.y - 1.0f), 4.5f, theme::dim, 0, 1.5f);
         draw_list->AddLine(ImVec2(glass.x + 2.3f, glass.y + 2.3f), ImVec2(glass.x + 5.5f, glass.y + 5.5f), theme::dim, 1.5f);
         ImGui::SetCursorScreenPos(ImVec2(search_min.x + 26.0f, search_min.y + 1.0f));
         styled_input("##search", "Search...", search_text, sizeof(search_text), kSearchWidth - 30.0f - (has_search ? 24.0f : 0.0f), ImVec2(6, 7));
@@ -653,7 +732,8 @@ void Gui::render() {
     }
 
     if(!configs_tab) {
-        ImGui::BeginChild("##cards", ImVec2(content_width, ImGui::GetContentRegionAvail().y), false);
+        ImGui::BeginChild("##cards", ImVec2(content_width, ImGui::GetContentRegionAvail().y), false, ImGuiWindowFlags_NoScrollWithMouse);
+        smooth_scroll(cards_scroll);
     }
 
     for(Module* module : listed) {
@@ -709,7 +789,8 @@ void Gui::render() {
         }
 
         ImGui::Dummy(ImVec2(configs_width, 12));
-        ImGui::BeginChild("##profiles", ImVec2(configs_width + 10.0f, ImGui::GetContentRegionAvail().y), false);
+        ImGui::BeginChild("##profiles", ImVec2(configs_width + 10.0f, ImGui::GetContentRegionAvail().y), false, ImGuiWindowFlags_NoScrollWithMouse);
+        smooth_scroll(profiles_scroll);
 
         if(profiles.empty()) {
             empty_message(font_main, configs_width, 30.0f, "No saved profiles yet, name one above");
@@ -814,9 +895,18 @@ void Gui::render() {
     }
 
     ImGui::EndChild();
-    draw_list->AddRect(pos, max, theme::border);
+    draw_list->AddRect(pos, max, theme::border, theme::window_round);
     ImGui::End();
     ImGui::PopStyleVar();
+
+    Zoom zoom = {ImVec2((pos.x + max.x) * 0.5f, (pos.y + max.y) * 0.5f), open_scale, ui_scale};
+    zoom_list(backdrop, shadow_start, zoom);
+    zoom_gui(zoom);
+
+    if(soft_cursor) {
+        ImVec2 real(io.MousePos.x * ui_scale, io.MousePos.y * ui_scale);
+        ImGui::RenderMouseCursor(real, 1.0f, ImGui::GetMouseCursor(), IM_COL32_WHITE, IM_COL32_BLACK, IM_COL32(0, 0, 0, 48));
+    }
 }
 
 bool Gui::draw_side_item(ImDrawList* draw_list, const std::string& label, ImVec2 pos, bool active, int enabled_count) {

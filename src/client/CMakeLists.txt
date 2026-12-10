@@ -66,7 +66,6 @@ set(CLIENT_SOURCES
     modules/combat/sprint_reset.cpp
     modules/combat/velocity.cpp
     modules/combat/weapons.cpp
-    modules/movement/blink.cpp
     modules/movement/fast_accel.cpp
     modules/movement/instant_stop.cpp
     modules/movement/keep_sprint.cpp
@@ -76,6 +75,7 @@ set(CLIENT_SOURCES
     modules/movement/safe_walk.cpp
     modules/movement/sprint.cpp
     modules/utility/auto_tool.cpp
+    modules/utility/blink.cpp
     modules/utility/fast_mine.cpp
     modules/utility/fast_place.cpp
     modules/utility/fake_lag.cpp

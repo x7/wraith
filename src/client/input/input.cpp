@@ -486,7 +486,8 @@ void Input::update(Display* x_display, Window window) {
         io.AddMouseWheelEvent(0.0f, scroll);
     }
 
-    io.MousePos = feed_mouse ? ImVec2(static_cast<float>(mouse_x), static_cast<float>(mouse_y)) : ImVec2(-1.0f, -1.0f);
+    float scale = gui.scale();
+    io.MousePos = feed_mouse ? ImVec2(static_cast<float>(mouse_x) / scale, static_cast<float>(mouse_y) / scale) : ImVec2(-1.0f, -1.0f);
 
     if(feed_mouse) {
         io.MouseWheel = scroll;

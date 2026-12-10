@@ -47,6 +47,7 @@ constexpr float content_pad = 16.0f;
 constexpr float toggle_w = 36.0f;
 constexpr float toggle_h = 20.0f;
 constexpr float frame_round = 7.0f;
+constexpr float window_round = 10.0f;
 }
 
 float frame_time();
@@ -57,6 +58,7 @@ std::string fit_text(ImFont* font, const std::string& text, float max_width);
 ImU32 mix(ImU32 from, ImU32 to, float amount);
 ImU32 with_alpha(ImU32 color, float alpha);
 ImU32 distance_color(float dist);
+void scale_vertices(ImDrawList* draw_list, int start, ImVec2 pivot, float scale);
 void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, const char* text);
 void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float shadow_size, float opacity);
 void draw_category_icon(ImDrawList* draw_list, const std::string& name, ImVec2 center, ImU32 color);
@@ -102,10 +104,11 @@ public:
         return window_pos;
     }
 
-    void set_position(ImVec2 pos) {
-        window_pos = pos;
-        window_placed = true;
+    float scale() const {
+        return ui_scale;
     }
+
+    void set_position(ImVec2 pos);
 
 private:
     Gui() = default;
@@ -118,6 +121,9 @@ private:
     float open_alpha = 0.0f;
     float open_scale = 0.95f;
     float highlight_y = -1.0f;
+    float ui_scale = 1.0f;
+    float cards_scroll = 0.0f;
+    float profiles_scroll = 0.0f;
 
     char search_text[64] = {};
     char new_profile_name[64] = {};
@@ -139,6 +145,8 @@ private:
     ImFont* font_main = nullptr;
     ImFont* font_small = nullptr;
 
+    void update_scale();
+    void smooth_scroll(float& target);
     bool draw_side_item(ImDrawList* draw_list, const std::string& label, ImVec2 pos, bool active, int enabled_count);
     void draw_module_card(Module* module, float width);
     void draw_setting_row(Setting& setting, float label_x, float right_x, float y);

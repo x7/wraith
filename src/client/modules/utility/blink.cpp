@@ -11,7 +11,7 @@ void update(JNIEnv* env, Module& module, bool);
 Module create() {
     Module module;
     module.name = "Blink";
-    module.category = "Movement";
+    module.category = "Utility";
     module.description = "Holds your packets and lets them all through at once";
     module.settings.push_back(make_mode("Direction", {"Outbound", "Inbound", "Both"}));
     Setting duration = make_slider("Max Duration", 3.0f, 0.5f, 10.0f, 0.5f);
