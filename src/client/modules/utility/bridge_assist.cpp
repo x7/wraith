@@ -41,7 +41,6 @@ RegisterModule registration(create);
 constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
 constexpr double kMinSpeed = 0.01;
 constexpr double kReleaseReach = 0.25;
-const std::vector<int> kFalling = {12, 13};
 
 struct Held {
     int slot = -1;
@@ -56,48 +55,19 @@ bool pending = false;
 bool sneaking = false;
 Held last;
 
-bool bridge_block(JNIEnv* env, jobject stack, int& count) {
-    player::StackInfo info;
-
-    if(!stack || !player::stack_info(env, stack, info)) {
-        return false;
-    }
-
-    count = info.count;
-    bool falls = std::find(kFalling.begin(), kFalling.end(), info.id) != kFalling.end();
-
-    return !falls && items::describe(env, stack).kind == items::Kind::Block;
-}
-
 Held held_now(JNIEnv* env, jobject self) {
     Held now;
     now.slot = player::held_slot(env, self);
     jobject stack = player::hotbar_stack(env, self, now.slot);
-    now.block = bridge_block(env, stack, now.count);
+    now.block = items::placeable(env, stack, now.count);
     jni_util::drop(env, {stack});
 
     return now;
 }
 
-int next_block_slot(JNIEnv* env, jobject self, int from) {
-    for(int step = 1; step < player::kHotbarSize; step++) {
-        int slot = (from + step) % player::kHotbarSize;
-        int count = 0;
-        jobject stack = player::hotbar_stack(env, self, slot);
-        bool usable = bridge_block(env, stack, count);
-        jni_util::drop(env, {stack});
-
-        if(usable) {
-            return slot;
-        }
-    }
-
-    return -1;
-}
-
 bool auto_swap(JNIEnv* env, jobject self, const Held& now) {
     bool ran_out = !now.block && last.block && now.slot == last.slot;
-    int next = ran_out ? next_block_slot(env, self, now.slot) : -1;
+    int next = ran_out ? items::block_slot(env, self, now.slot) : -1;
 
     if(next >= 0) {
         player::select_slot(env, self, next);

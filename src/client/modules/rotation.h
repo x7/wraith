@@ -1,0 +1,43 @@
+#pragma once
+
+#include "../jni/player.h"
+
+#include <jni.h>
+
+namespace wraith::rotation {
+struct Spring {
+    float vel = 0.0f;
+};
+
+struct Feel {
+    float pull;
+    float rate;
+};
+
+constexpr Feel kTurn = {40.0f, 360.0f};
+constexpr Feel kLock = {90.0f, 720.0f};
+constexpr Feel kReturn = {35.0f, 360.0f};
+constexpr Feel kPlace = {150.0f, 1800.0f};
+
+float wrap(float angle);
+float glide(Spring& spring, float diff, float speed, float dt, const Feel& feel);
+float quantize(float value);
+void refresh_step(JNIEnv* env);
+void turn_by(JNIEnv* env, jobject self, const player::Rotations& rot, float yaw, float pitch);
+
+void walk(JNIEnv* env, const double dir[2], float yaw);
+void stop_walk(JNIEnv* env);
+
+bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel);
+void hold();
+void shift(float yaw, float pitch);
+bool active();
+float camera_yaw();
+float camera_pitch();
+float real_yaw();
+float real_pitch();
+float sent_yaw();
+float sent_pitch();
+float gap();
+void end_frame(JNIEnv* env);
+}

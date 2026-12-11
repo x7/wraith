@@ -103,6 +103,27 @@ bool open_below(JNIEnv* env, jobject self, jobject world, double dx, double dz, 
     return !jni_util::clear(env) && open;
 }
 
+bool solid(JNIEnv* env, jobject self, jobject world, const int cell[3]) {
+    if(!ready(env, self, world)) {
+        return false;
+    }
+
+    double lo[3];
+    double hi[3];
+
+    for(int k = 0; k < 3; k++) {
+        lo[k] = cell[k] + kGap;
+        hi[k] = cell[k] + 1.0 - kGap;
+    }
+
+    jobject probe = env->NewObject(box_class, box_ctor, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    jobject hits = probe ? env->CallObjectMethod(world, colliding, self, probe) : nullptr;
+    bool filled = hits && !env->CallBooleanMethod(hits, is_empty);
+    jni_util::drop(env, {hits, probe});
+
+    return !jni_util::clear(env) && filled;
+}
+
 bool looking_down(JNIEnv* env, jobject self) {
     float yaw = 0.0f;
     float pitch = 0.0f;

@@ -57,6 +57,7 @@ set(CLIENT_SOURCES
     hooks/focus.cpp
     config/config_manager.cpp
     modules/module.cpp
+    modules/rotation.cpp
     modules/combat/aim_assist.cpp
     modules/combat/auto_weapon.cpp
     modules/combat/hit_select.cpp
@@ -81,6 +82,7 @@ set(CLIENT_SOURCES
     modules/utility/auto_rod.cpp
     modules/utility/auto_tool.cpp
     modules/utility/blink.cpp
+    modules/utility/block_in.cpp
     modules/utility/bridge_assist.cpp
     modules/utility/chest_stealer.cpp
     modules/utility/fake_lag.cpp

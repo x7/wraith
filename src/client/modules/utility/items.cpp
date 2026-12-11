@@ -1,5 +1,6 @@
 #include "items.h"
 #include "../../jni/inventory.h"
+#include "../../jni/jni_util.h"
 #include "../../jni/player.h"
 
 #include <algorithm>
@@ -7,6 +8,8 @@
 
 namespace wraith::items {
 namespace {
+const std::vector<int> kFalling = {12, 13};
+
 struct Tiered {
     Kind kind;
     int ids[5];
@@ -143,5 +146,34 @@ Item describe(JNIEnv* env, jobject stack) {
     item.score += bonus(env, stack, bonuses_for(item.kind)) + wear * kWear;
 
     return item;
+}
+
+bool placeable(JNIEnv* env, jobject stack, int& count) {
+    player::StackInfo info;
+
+    if(!stack || !player::stack_info(env, stack, info)) {
+        return false;
+    }
+
+    count = info.count;
+    bool falls = std::find(kFalling.begin(), kFalling.end(), info.id) != kFalling.end();
+
+    return !falls && describe(env, stack).kind == Kind::Block;
+}
+
+int block_slot(JNIEnv* env, jobject self, int from) {
+    for(int step = 1; step < player::kHotbarSize; step++) {
+        int slot = (from + step) % player::kHotbarSize;
+        int count = 0;
+        jobject stack = player::hotbar_stack(env, self, slot);
+        bool usable = placeable(env, stack, count);
+        jni_util::drop(env, {stack});
+
+        if(usable) {
+            return slot;
+        }
+    }
+
+    return -1;
 }
 }

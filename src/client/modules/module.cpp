@@ -1,4 +1,5 @@
 #include "module.h"
+#include "rotation.h"
 #include "../jni/game.h"
 #include "../jni/jni_util.h"
 
@@ -92,6 +93,7 @@ void ModuleManager::update(JNIEnv* env, bool in_game) {
         return;
     }
 
+    rotation::end_frame(env);
     jobject player = in_game ? game.local_player(env) : nullptr;
     bool playing = player != nullptr;
     jni_util::drop(env, {player});

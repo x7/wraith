@@ -998,7 +998,6 @@ void resolve_step(JNIEnv* env, jobject options) {
     jni_util::drop(env, {cls, found.cls});
     wraith_log << "[Wraith] Mouse step: " << (sensitivity_fid != nullptr) << std::endl;
 }
-
 }
 
 char team_colour(JNIEnv* env, jobject player) {

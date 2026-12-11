@@ -30,4 +30,6 @@ Item describe(JNIEnv* env, jobject stack);
 bool is_gear(Kind kind);
 bool is_armor(Kind kind);
 int armor_index(Kind kind);
+bool placeable(JNIEnv* env, jobject stack, int& count);
+int block_slot(JNIEnv* env, jobject self, int from);
 }
