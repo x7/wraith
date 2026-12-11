@@ -1,5 +1,5 @@
 #include "../module.h"
-#include "ghost_hand.h"
+#include "../utility/ghost_hand.h"
 #include "../../jni/mouse_over_patch.h"
 
 namespace wraith {

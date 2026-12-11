@@ -14,7 +14,7 @@ void update(JNIEnv* env, Module& module, bool playing);
 Module create() {
     Module module;
     module.name = "Ghost Hand";
-    module.category = "Combat";
+    module.category = "Utility";
     module.description = "Lets you hit, break and interact through the entities you pick";
     module.settings.push_back(make_toggle("Teammates", true));
     module.settings.push_back(make_toggle("Non-Players", true));

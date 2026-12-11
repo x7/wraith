@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <string>
@@ -958,6 +959,46 @@ void resolve_sight(JNIEnv* env, jobject entity) {
     env->DeleteLocalRef(base);
     wraith_log << "[Wraith] Line of sight: " << (sight_mid != nullptr) << std::endl;
 }
+bool step_resolved = false;
+jfieldID sensitivity_fid = nullptr;
+
+bool near(double value, double want) {
+    return std::fabs(value - want) < 0.0001;
+}
+
+size_t sensitivity_read(const std::vector<class_patch::Instruction>& code) {
+    for(size_t idx = 0; idx + 4 < code.size(); idx++) {
+        bool read = code[idx].op == 0xB4 && code[idx].desc == "F";
+        bool scaled = (code[idx + 1].op == 0x12 || code[idx + 1].op == 0x13) && near(code[idx + 1].number, 0.6) && code[idx + 2].op == 0x6A;
+        bool shifted = (code[idx + 3].op == 0x12 || code[idx + 3].op == 0x13) && near(code[idx + 3].number, 0.2) && code[idx + 4].op == 0x62;
+
+        if(read && scaled && shifted) {
+            return idx;
+        }
+    }
+
+    return code.size();
+}
+
+bool reads_sensitivity(const std::vector<class_patch::Instruction>& code) {
+    return sensitivity_read(code) < code.size();
+}
+
+bool frame_sig(const std::string& sig) {
+    return sig.rfind("(F", 0) == 0 && sig.back() == 'V';
+}
+
+void resolve_step(JNIEnv* env, jobject options) {
+    step_resolved = true;
+    class_patch::FoundMethod found = class_patch::find_minecraft_method(env, jni_util::jvmti(env), frame_sig, reads_sensitivity);
+    size_t at = found.cls ? sensitivity_read(found.code) : 0;
+    jclass cls = found.cls ? env->GetObjectClass(options) : nullptr;
+    sensitivity_fid = cls ? jni_util::field_id(env, cls, found.code[at].name.c_str(), "F") : nullptr;
+    jni_util::clear(env);
+    jni_util::drop(env, {cls, found.cls});
+    wraith_log << "[Wraith] Mouse step: " << (sensitivity_fid != nullptr) << std::endl;
+}
+
 }
 
 char team_colour(JNIEnv* env, jobject player) {
@@ -1288,6 +1329,25 @@ jfieldID view_field(JNIEnv* env) {
     jni_util::drop(env, {options_class, options});
 
     return view_fid;
+}
+
+float mouse_step(JNIEnv* env) {
+    jobject options = settings(env);
+
+    if(options && !step_resolved) {
+        resolve_step(env, options);
+    }
+
+    float sens = options && sensitivity_fid ? env->GetFloatField(options, sensitivity_fid) : -1.0f;
+    jni_util::drop(env, {options});
+
+    if(sens < 0.0f) {
+        return 0.0f;
+    }
+
+    float f = sens * 0.6f + 0.2f;
+
+    return f * f * f * 8.0f * 0.15f;
 }
 
 int held_slot(JNIEnv* env, jobject player) {

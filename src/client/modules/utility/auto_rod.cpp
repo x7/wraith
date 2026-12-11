@@ -13,7 +13,7 @@ void update(JNIEnv* env, Module& module, bool playing);
 Module create() {
     Module module;
     module.name = "Auto Rod";
-    module.category = "Combat";
+    module.category = "Utility";
     module.description = "Swaps to your rod, throws it, reels it back in and swaps back when you press the bind";
     module.bind_only = true;
     Setting retract = make_slider("Retract Delay", 500.0f, 100.0f, 2000.0f, 50.0f);

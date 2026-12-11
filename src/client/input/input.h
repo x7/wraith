@@ -22,6 +22,7 @@ public:
     void click_keybind(JNIEnv* env, jobject binding);
     void set_keybind_down(JNIEnv* env, jobject binding, bool down);
     bool keybind_held(JNIEnv* env, jobject binding);
+    bool held(JNIEnv* env, const std::string& description);
     void release_keybind(JNIEnv* env, const std::string& description);
     void clear_presses(JNIEnv* env, jobject binding);
 

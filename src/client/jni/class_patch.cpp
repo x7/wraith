@@ -88,6 +88,14 @@ uint16_t entry_u2(const unsigned char* pool, const ClassInfo& info, uint16_t ind
 double pool_number(const unsigned char* pool, const ClassInfo& info, uint16_t index) {
     size_t pos = info.offsets[index];
 
+    if(pool[pos] == 4) {
+        uint32_t raw = read_u4(pool, pos + 1);
+        float single = 0.0f;
+        std::memcpy(&single, &raw, sizeof(single));
+
+        return single;
+    }
+
     if(pool[pos] != 6) {
         return 0.0;
     }
@@ -377,7 +385,9 @@ std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info
         }
 
         if(ins.op == 0x12 || ins.op == 0x13) {
-            ins.name = pool_string(pool, info, ins.op == 0x12 ? code[pc + 1] : read_u2(code, pc + 1));
+            uint16_t index = ins.op == 0x12 ? code[pc + 1] : read_u2(code, pc + 1);
+            ins.name = pool_string(pool, info, index);
+            ins.number = pool_number(pool, info, index);
         }
 
         if(ins.op >= 0xB2 && ins.op <= 0xB9) {

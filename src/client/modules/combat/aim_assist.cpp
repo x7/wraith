@@ -1,5 +1,6 @@
 #include "../module.h"
 #include "../../input/input.h"
+#include "../../jni/camera_split.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
@@ -28,9 +29,10 @@ Module create() {
     delay.suffix = "ms";
     delay.visible_if = "Mode";
     delay.visible_mode = 1;
-    Setting target = make_mode("Target", {"Health", "Hurt Time", "Distance"});
+    Setting target = make_mode("Target", {"Health", "Hurt Time", "Distance", "Aim Angle"});
     target.visible_if = "Mode";
     target.visible_mode = 1;
+    module.settings.push_back(make_mode("Aim", {"Regular", "Silent"}));
     module.settings.push_back(make_mode("Mode", {"Single", "Switch"}));
     module.settings.push_back(delay);
     module.settings.push_back(target);
@@ -62,6 +64,7 @@ struct Aim {
     float dist = 0.0f;
     float hp = 0.0f;
     int hurt = 0;
+    bool close = false;
 };
 
 struct Tuning {
@@ -79,27 +82,66 @@ struct Candidate {
     Aim aim;
 };
 
+using Clock = std::chrono::steady_clock;
+
+struct Feel {
+    float pull;
+    float rate;
+};
+
+enum class AimMode {
+    Regular,
+    Silent
+};
+
 enum class Mode {
     Single,
     Switch
 };
 
+struct Move {
+    int forward;
+    int strafe;
+};
+
+struct Spring {
+    float vel = 0.0f;
+};
+
+
+struct Track {
+    bool on = false;
+    Clock::time_point since;
+    Clock::time_point seen;
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+};
+
 enum class Priority {
     Health,
     HurtTime,
-    Distance
+    Distance,
+    Angle
 };
-
-using Clock = std::chrono::steady_clock;
 
 constexpr double kEyeHeight = 1.62;
 constexpr double kSneakDrop = 0.08;
 constexpr double kEdge = 0.1;
 constexpr float kChest = 0.6f;
-constexpr float kPull = 12.0f;
+constexpr Feel kRegular = {40.0f, 360.0f};
+constexpr Feel kLock = {90.0f, 720.0f};
+constexpr Feel kReturn = {35.0f, 360.0f};
 constexpr float kMaxStep = 0.05f;
 constexpr float kDrift = 3.0f;
 constexpr double kDegrees = 180.0 / 3.14159265358979323846;
+constexpr float kSettle = 0.1f;
+constexpr double kClose = 0.3;
+constexpr double kCentered = 0.1;
+constexpr float kFlip = 150.0f;
+constexpr float kFollowMax = 20.0f;
+constexpr float kMargin = 0.25f;
+constexpr auto kGrace = std::chrono::milliseconds(150);
+const char* const kMoveKeys[] = {"key.forward", "key.back", "key.left", "key.right"};
 
 Module* owner = nullptr;
 bool armed = false;
@@ -112,6 +154,17 @@ float strength = 1.0f;
 float strength_goal = 1.0f;
 jobject locked = nullptr;
 Clock::time_point switched_at;
+float real_yaw = 0.0f;
+float real_pitch = 0.0f;
+float sent_yaw = 0.0f;
+float sent_pitch = 0.0f;
+float carry_yaw = 0.0f;
+float carry_pitch = 0.0f;
+float unit = 0.0f;
+Track track;
+Spring spin_yaw;
+Spring spin_pitch;
+bool fixing = false;
 
 float wrap_degrees(float angle) {
     angle = std::fmod(angle + 180.0f, 360.0f);
@@ -150,16 +203,17 @@ float yaw_to(const double eye[3], double x, double z, float yaw) {
 }
 
 void yaw_span(const double eye[3], const double min[3], const double max[3], float yaw, Aim& aim) {
-    aim.yaw_lo = 180.0f;
-    aim.yaw_hi = -180.0f;
+    aim.yaw_mid = yaw_to(eye, (min[0] + max[0]) / 2.0, (min[2] + max[2]) / 2.0, yaw);
+    aim.yaw_lo = aim.yaw_mid;
+    aim.yaw_hi = aim.yaw_mid;
 
     for(int corner = 0; corner < 4; corner++) {
         float off = yaw_to(eye, corner & 1 ? max[0] : min[0], corner & 2 ? max[2] : min[2], yaw);
+        off = aim.yaw_mid + wrap_degrees(off - aim.yaw_mid);
         aim.yaw_lo = std::min(aim.yaw_lo, off);
         aim.yaw_hi = std::max(aim.yaw_hi, off);
     }
 
-    aim.yaw_mid = yaw_to(eye, (min[0] + max[0]) / 2.0, (min[2] + max[2]) / 2.0, yaw);
     bool inside = aim.yaw_lo <= 0.0f && aim.yaw_hi >= 0.0f;
     aim.off = inside ? 0.0f : std::min(std::fabs(aim.yaw_lo), std::fabs(aim.yaw_hi));
 }
@@ -178,10 +232,21 @@ bool aim_at(JNIEnv* env, jobject entity, const Tuning& tuning, float partial, co
         return false;
     }
 
+    double gx = eye[0] - std::clamp(eye[0], min[0], max[0]);
+    double gz = eye[2] - std::clamp(eye[2], min[2], max[2]);
+    aim.close = gx * gx + gz * gz < kClose * kClose;
     yaw_span(eye, min, max, yaw, aim);
+    aim.off = aim.close ? 0.0f : aim.off;
     double dx = (min[0] + max[0]) / 2.0 - eye[0];
     double dz = (min[2] + max[2]) / 2.0 - eye[2];
     double flat = std::sqrt(dx * dx + dz * dz);
+
+    if(flat < kCentered) {
+        aim.yaw_mid = 0.0f;
+        aim.yaw_lo = -180.0f;
+        aim.yaw_hi = 180.0f;
+    }
+
     aim.pitch_top = static_cast<float>(-std::atan2(max[1] - kEdge - eye[1], flat) * kDegrees);
     aim.pitch_bottom = static_cast<float>(-std::atan2(min[1] + kEdge - eye[1], flat) * kDegrees);
 
@@ -220,9 +285,11 @@ bool visible(JNIEnv* env, const Tuning& tuning, jobject self, jobject entity) {
 }
 
 float score(const Aim& aim, Mode mode, Priority priority) {
-    float values[] = {aim.hp, static_cast<float>(aim.hurt), aim.dist};
+    float values[] = {aim.hp, static_cast<float>(aim.hurt), aim.dist, std::fabs(aim.yaw_mid)};
 
-    return mode == Mode::Single ? std::fabs(aim.yaw_mid) : values[static_cast<int>(priority)];
+    Priority used = mode == Mode::Single ? Priority::Angle : priority;
+
+    return values[static_cast<int>(used)];
 }
 
 size_t best_index(const std::vector<Candidate>& candidates, Mode mode, Priority priority) {
@@ -320,8 +387,33 @@ void drift(float dt) {
     strength += (strength_goal - strength) * (1.0f - std::exp(-kDrift * dt));
 }
 
-float ease(float diff, float speed, float dt) {
-    return diff * (1.0f - std::exp(-speed / 100.0f * kPull * strength * dt));
+float committed(const Spring& spring, float diff) {
+    bool reversed = std::fabs(diff) > kFlip && spring.vel * diff < 0.0f;
+
+    return reversed ? diff + std::copysign(360.0f, spring.vel) : diff;
+}
+
+float glide(Spring& spring, float diff, float speed, float dt, const Feel& feel) {
+    diff = committed(spring, diff);
+    float omega = speed / 100.0f * feel.pull * strength;
+    float cap = speed / 100.0f * feel.rate * strength;
+    float x = omega * dt;
+    float decay = 1.0f / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
+    float temp = (spring.vel - omega * diff) * dt;
+    spring.vel = std::clamp((spring.vel - omega * temp) * decay, -cap, cap);
+    float step = std::clamp(diff + (temp - diff) * decay, -cap * dt, cap * dt);
+
+    if((step - diff) * diff > 0.0f) {
+        spring.vel = 0.0f;
+        return diff;
+    }
+
+    return step;
+}
+
+void calm() {
+    spin_yaw.vel = 0.0f;
+    spin_pitch.vel = 0.0f;
 }
 
 void nudge(JNIEnv* env, jobject self, jfieldID now, jfieldID prev, float step, float limit) {
@@ -335,17 +427,152 @@ float pitch_center(const Aim& aim) {
     return aim.pitch_bottom + (aim.pitch_top - aim.pitch_bottom) * kChest;
 }
 
+float quantize(float value) {
+    return unit > 0.0f ? std::round(value / unit) * unit : value;
+}
+
+void place_real(JNIEnv* env, jobject self, const player::Rotations& rot, float yaw, float pitch) {
+    float yaw_now = env->GetFloatField(self, rot.fids[player::Yaw]);
+    float pitch_now = env->GetFloatField(self, rot.fids[player::Pitch]);
+    nudge(env, self, rot.fids[player::Yaw], rot.fids[player::PrevYaw], yaw - yaw_now, 0.0f);
+    nudge(env, self, rot.fids[player::Pitch], rot.fids[player::PrevPitch], pitch - pitch_now, 90.0f);
+}
+
+void end_silent(JNIEnv* env, jobject self, const player::Rotations& rot, bool sync) {
+    if(sync) {
+        place_real(env, self, rot, camera_split::yaw(), camera_split::pitch());
+    }
+
+    camera_split::hold(env, self, camera_split::kSilent, false);
+    track.on = false;
+}
+
+bool start_silent(JNIEnv* env, jobject self) {
+    bool free = !camera_split::held(camera_split::kFreelook);
+
+    if(!armed || !free || !camera_split::ready(env, self)) {
+        return false;
+    }
+
+    camera_split::hold(env, self, camera_split::kSilent, true);
+    real_yaw = sent_yaw = camera_split::yaw();
+    real_pitch = sent_pitch = camera_split::pitch();
+    track.on = false;
+    calm();
+
+    return true;
+}
+
+float inside(float value, float lo, float hi) {
+    float pad = std::min(kMargin * (hi - lo), (hi - lo) / 2.0f);
+
+    return std::clamp(value, lo + pad, hi - pad);
+}
+
+void follow(const Aim& aim, float cam_yaw, bool vertical) {
+    float mid = cam_yaw + aim.yaw_mid;
+    float center = pitch_center(aim);
+
+    if(track.on && track.since == switched_at) {
+        real_yaw += std::clamp(wrap_degrees(mid - track.yaw), -kFollowMax, kFollowMax);
+        real_pitch += vertical ? std::clamp(center - track.pitch, -kFollowMax, kFollowMax) : 0.0f;
+    }
+
+    track = {true, switched_at, Clock::now(), mid, center};
+}
+
+void approach(float yaw_gap, float pitch_gap, float h, float v, float dt, const Feel& feel) {
+    real_yaw += glide(spin_yaw, yaw_gap, h, dt, feel);
+    real_pitch = std::clamp(real_pitch + glide(spin_pitch, pitch_gap, v, dt, feel), -90.0f, 90.0f);
+}
+
+void lock_on(const Aim& aim, float cam_yaw, float h, float v, float dt) {
+    track.on = track.on && !aim.close;
+
+    if(!aim.close) {
+        follow(aim, cam_yaw, v > 0.0f);
+    }
+
+    float diff = wrap_degrees(real_yaw - cam_yaw);
+    float yaw_gap = wrap_degrees(inside(diff, aim.yaw_lo, aim.yaw_hi) - diff);
+    float pitch_gap = aim.close ? 0.0f : inside(real_pitch, aim.pitch_top, aim.pitch_bottom) - real_pitch;
+    approach(yaw_gap, pitch_gap, h, v, dt, aim.close ? kReturn : kLock);
+}
+
+bool settle(float cam_yaw, float cam_pitch, float h, float dt) {
+    float yaw_gap = wrap_degrees(cam_yaw - real_yaw);
+    float pitch_gap = cam_pitch - real_pitch;
+    track.on = false;
+    approach(yaw_gap, pitch_gap, h, h, dt, kReturn);
+
+    return std::fabs(yaw_gap) < kSettle && std::fabs(pitch_gap) < kSettle;
+}
+
+void send_real(JNIEnv* env, jobject self, const player::Rotations& rot) {
+    sent_yaw += quantize(real_yaw - sent_yaw);
+    sent_pitch = std::clamp(sent_pitch + quantize(real_pitch - sent_pitch), -90.0f, 90.0f);
+    place_real(env, self, rot, sent_yaw, sent_pitch);
+}
+
+bool waiting() {
+    return track.on && Clock::now() - track.seen < kGrace;
+}
+
+void silent(JNIEnv* env, Module& module, jobject self, const player::Rotations& rot, float dt) {
+    bool live = camera_split::held(camera_split::kSilent);
+    bool lost = camera_split::held(camera_split::kFreelook) || !camera_split::tracking(env, self);
+
+    if(live && lost) {
+        end_silent(env, self, rot, false);
+        return;
+    }
+
+    if(!live && !start_silent(env, self)) {
+        return;
+    }
+
+    float cam_yaw = camera_split::yaw();
+    float cam_pitch = camera_split::pitch();
+    float h = module.setting("H Speed")->float_val;
+    float v = module.setting("V Speed")->float_val;
+    Aim aim;
+    bool found = armed && pick_target(env, module, self, 1.0f, cam_yaw, aim);
+
+    if(found) {
+        lock_on(aim, cam_yaw, h, v, dt);
+        send_real(env, self, rot);
+        return;
+    }
+
+    if(waiting()) {
+        return;
+    }
+
+    bool done = settle(cam_yaw, cam_pitch, h, dt);
+    send_real(env, self, rot);
+
+    if(done) {
+        end_silent(env, self, rot, true);
+    }
+}
+
 void turn(JNIEnv* env, Module& module, jobject self, const player::Rotations& rot, float partial, float dt) {
     float yaw = env->GetFloatField(self, rot.fids[player::Yaw]);
     float pitch = env->GetFloatField(self, rot.fids[player::Pitch]);
     Aim aim;
 
     if(!pick_target(env, module, self, partial, yaw, aim)) {
+        calm();
         return;
     }
 
-    float yaw_step = ease(aim.yaw_mid, module.setting("H Speed")->float_val, dt);
-    float pitch_step = ease(pitch_center(aim) - pitch, module.setting("V Speed")->float_val, dt);
+    float pitch_goal = aim.close ? pitch : pitch_center(aim);
+    carry_yaw += glide(spin_yaw, aim.yaw_mid, module.setting("H Speed")->float_val, dt, kRegular);
+    carry_pitch += glide(spin_pitch, pitch_goal - pitch, module.setting("V Speed")->float_val, dt, kRegular);
+    float yaw_step = quantize(carry_yaw);
+    float pitch_step = quantize(carry_pitch);
+    carry_yaw -= yaw_step;
+    carry_pitch -= pitch_step;
     nudge(env, self, rot.fids[player::Yaw], rot.fids[player::PrevYaw], yaw_step, 0.0f);
     nudge(env, self, rot.fids[player::Pitch], rot.fids[player::PrevPitch], pitch_step, 90.0f);
 }
@@ -368,10 +595,32 @@ bool clicking(JNIEnv* env) {
 
 float frame_time() {
     Clock::time_point now = Clock::now();
+
+    if(!was_armed) {
+        calm();
+    }
+
     float dt = was_armed ? std::min(std::chrono::duration<float>(now - last_frame).count(), kMaxStep) : 0.0f;
     last_frame = now;
 
     return dt;
+}
+
+void steer(JNIEnv* env, Module& module, jobject self, const player::Rotations& rot, float partial, float dt) {
+    AimMode mode = static_cast<AimMode>(module.setting("Aim")->mode_index);
+
+    if(mode == AimMode::Silent) {
+        silent(env, module, self, rot, dt);
+        return;
+    }
+
+    if(camera_split::held(camera_split::kSilent)) {
+        end_silent(env, self, rot, true);
+    }
+
+    if(armed) {
+        turn(env, module, self, rot, partial, dt);
+    }
 }
 
 void draw(JNIEnv* env, const world_render::View& view) {
@@ -379,22 +628,97 @@ void draw(JNIEnv* env, const world_render::View& view) {
         return;
     }
 
-    float dt = armed ? frame_time() : 0.0f;
-    was_armed = armed;
+    bool running = armed || camera_split::held(camera_split::kSilent);
+    float dt = running ? frame_time() : 0.0f;
+    was_armed = running;
 
     if(!armed && locked) {
         release_lock(env);
     }
 
-    jobject self = armed && dt > 0.0f ? Game::instance().local_player(env) : nullptr;
+    jobject self = running && dt > 0.0f ? Game::instance().local_player(env) : nullptr;
     const player::Rotations* rot = self ? player::rotations(env, self) : nullptr;
 
     if(rot) {
+        unit = player::mouse_step(env);
         drift(dt);
-        turn(env, *owner, self, *rot, view.partial, dt);
+        steer(env, *owner, self, *rot, view.partial, dt);
     }
 
     jni_util::drop(env, {self});
+}
+
+Move wanted_move(JNIEnv* env) {
+    Input& input = Input::instance();
+    int forward = (input.held(env, "key.forward") ? 1 : 0) - (input.held(env, "key.back") ? 1 : 0);
+    int strafe = (input.held(env, "key.left") ? 1 : 0) - (input.held(env, "key.right") ? 1 : 0);
+
+    return {forward, strafe};
+}
+
+void heading(const Move& move, float yaw, double out[2]) {
+    double rad = yaw / kDegrees;
+    out[0] = move.strafe * std::cos(rad) - move.forward * std::sin(rad);
+    out[1] = move.forward * std::cos(rad) + move.strafe * std::sin(rad);
+}
+
+Move closest_move(const Move& wanted, float camera_yaw, float real_yaw) {
+    double goal[2];
+    heading(wanted, camera_yaw, goal);
+    Move best = {0, 0};
+    double best_dot = -2.0;
+
+    for(int idx = 0; idx < 9; idx++) {
+        Move option = {idx / 3 - 1, idx % 3 - 1};
+        double dir[2];
+        heading(option, real_yaw, dir);
+        double len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+        double dot = len > 0.0 ? (dir[0] * goal[0] + dir[1] * goal[1]) / len : -1.0;
+
+        if(dot > best_dot) {
+            best = option;
+            best_dot = dot;
+        }
+    }
+
+    return best;
+}
+
+void press_move(JNIEnv* env, const Move& move) {
+    Input& input = Input::instance();
+    bool downs[] = {move.forward > 0, move.forward < 0, move.strafe > 0, move.strafe < 0};
+
+    for(int idx = 0; idx < 4; idx++) {
+        jobject key = input.keybind(kMoveKeys[idx]);
+
+        if(key) {
+            input.set_keybind_down(env, key, downs[idx]);
+        }
+    }
+}
+
+void release_moves(JNIEnv* env) {
+    for(const char* description : kMoveKeys) {
+        Input::instance().release_keybind(env, description);
+    }
+}
+
+void move_fix(JNIEnv* env, bool playing) {
+    float turned = wrap_degrees(sent_yaw - camera_split::yaw());
+    bool on = playing && camera_split::held(camera_split::kSilent) && std::fabs(turned) > kSettle;
+    Move wanted = wanted_move(env);
+
+    if(on && (wanted.forward || wanted.strafe)) {
+        press_move(env, closest_move(wanted, camera_split::yaw(), sent_yaw));
+        fixing = true;
+        return;
+    }
+
+    if(fixing) {
+        release_moves(env);
+    }
+
+    fixing = false;
 }
 
 void track_click(JNIEnv* env, Module& module, bool held) {
@@ -413,6 +737,7 @@ void update(JNIEnv* env, Module& module, bool playing) {
     bool weapon = self && (!module.setting("Holding Weapon")->bool_val || weapons::holding(env, self));
     armed = weapon && !mining && world_render::ready(env, draw);
     jni_util::drop(env, {self});
+    move_fix(env, playing);
 }
 }
 }

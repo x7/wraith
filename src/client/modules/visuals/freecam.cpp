@@ -448,13 +448,9 @@ void stop(JNIEnv* env, jobject self) {
 
 float axis(JNIEnv* env, const char* positive, const char* negative) {
     Input& input = Input::instance();
-    jobject plus = input.keybind(positive);
-    jobject minus = input.keybind(negative);
-    float value = 0.0f;
-    value += plus && input.keybind_held(env, plus) ? 1.0f : 0.0f;
-    value -= minus && input.keybind_held(env, minus) ? 1.0f : 0.0f;
+    float value = input.held(env, positive) ? 1.0f : 0.0f;
 
-    return value;
+    return value - (input.held(env, negative) ? 1.0f : 0.0f);
 }
 
 void fly(JNIEnv* env, float speed) {

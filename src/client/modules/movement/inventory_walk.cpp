@@ -161,13 +161,6 @@ void setup_patch(JNIEnv* env) {
     wraith_log << "[Wraith] Inventory Walk: keep keys=" << ok << std::endl;
 }
 
-bool held(JNIEnv* env, const char* description) {
-    Input& input = Input::instance();
-    jobject key = input.keybind(description);
-
-    return key && input.keybind_held(env, key);
-}
-
 void press(JNIEnv* env, const char* description, bool down) {
     Input& input = Input::instance();
     jobject key = input.keybind(description);
@@ -178,8 +171,9 @@ void press(JNIEnv* env, const char* description, bool down) {
 }
 
 void sprint(JNIEnv* env, Module& module, bool paused) {
-    keep_sprint = keep_sprint && held(env, "key.forward");
-    bool wanted = module.setting("Sprint")->bool_val && (keep_sprint || held(env, "key.sprint"));
+    Input& input = Input::instance();
+    keep_sprint = keep_sprint && input.held(env, "key.forward");
+    bool wanted = module.setting("Sprint")->bool_val && (keep_sprint || input.held(env, "key.sprint"));
     press(env, "key.sprint", wanted && !paused);
 }
 
@@ -210,7 +204,7 @@ void update(JNIEnv* env, Module& module, bool) {
     jni_util::drop(env, {self});
 
     for(const char* description : kMoveKeys) {
-        press(env, description, !paused && held(env, description));
+        press(env, description, !paused && input.held(env, description));
     }
 
     sprint(env, module, paused);

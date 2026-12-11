@@ -780,6 +780,12 @@ bool Input::keybind_held(JNIEnv* env, jobject binding) {
     return !jni_util::clear(env) && held;
 }
 
+bool Input::held(JNIEnv* env, const std::string& description) {
+    jobject binding = keybind(description);
+
+    return binding && keybind_held(env, binding);
+}
+
 bool Input::key_down(KeySym key) const {
     return check(current_keys, key);
 }

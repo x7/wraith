@@ -45,6 +45,7 @@ set(CLIENT_SOURCES
     jni/mc_mappings.cpp
     jni/jni_util.cpp
     jni/packet_hold.cpp
+    jni/camera_split.cpp
     jni/class_patch.cpp
     jni/mouse_over_patch.cpp
     jni/inventory.cpp
@@ -57,9 +58,7 @@ set(CLIENT_SOURCES
     config/config_manager.cpp
     modules/module.cpp
     modules/combat/aim_assist.cpp
-    modules/combat/auto_rod.cpp
     modules/combat/auto_weapon.cpp
-    modules/combat/ghost_hand.cpp
     modules/combat/hit_select.cpp
     modules/combat/hitboxes.cpp
     modules/combat/left_clicker.cpp
@@ -69,6 +68,7 @@ set(CLIENT_SOURCES
     modules/combat/sprint_reset.cpp
     modules/combat/velocity.cpp
     modules/combat/weapons.cpp
+    modules/movement/edge.cpp
     modules/movement/fast_accel.cpp
     modules/movement/instant_stop.cpp
     modules/movement/inventory_walk.cpp
@@ -78,16 +78,19 @@ set(CLIENT_SOURCES
     modules/movement/null_move.cpp
     modules/movement/safe_walk.cpp
     modules/movement/sprint.cpp
+    modules/utility/auto_rod.cpp
     modules/utility/auto_tool.cpp
     modules/utility/blink.cpp
+    modules/utility/bridge_assist.cpp
     modules/utility/chest_stealer.cpp
+    modules/utility/fake_lag.cpp
     modules/utility/fast_mine.cpp
     modules/utility/fast_place.cpp
     modules/utility/friends.cpp
+    modules/utility/ghost_hand.cpp
     modules/utility/inventory_manager.cpp
-    modules/utility/items.cpp
-    modules/utility/fake_lag.cpp
     modules/utility/item_use_fix.cpp
+    modules/utility/items.cpp
     modules/utility/mouse_delay_fix.cpp
     modules/utility/no_hit_delay.cpp
     modules/utility/no_use_delay.cpp
