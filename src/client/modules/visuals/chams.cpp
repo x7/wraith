@@ -5,6 +5,7 @@
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
+#include "../utility/anti_bot.h"
 
 #include <string>
 #include <vector>
@@ -105,7 +106,7 @@ bool wanted(JNIEnv* env, jobject entity) {
 
     player::Kind kind = player::kind_of(env, entity);
 
-    return player::kind_wanted(kind, show_mobs, show_animals);
+    return player::kind_wanted(kind, show_mobs, show_animals) && !anti_bot::is_bot(env, entity);
 }
 
 void read_lightmap(float* coords) {

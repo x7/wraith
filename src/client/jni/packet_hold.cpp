@@ -53,6 +53,9 @@ std::mutex lock;
 std::vector<Held> queues[WayCount];
 unsigned holders[WayCount] = {};
 bool ping_fix = false;
+Watcher watcher = nullptr;
+jobjectArray no_listeners = nullptr;
+thread_local bool quiet = false;
 
 bool is_local(JNIEnv* env, jobject self) {
     jobject channel = env->GetObjectField(self, channel_fid);
@@ -76,7 +79,19 @@ jboolean keep(JNIEnv* env, int way, jobject self, jobject first, jobject second,
 }
 
 jboolean JNICALL native_hold_out(JNIEnv* env, jclass, jobject self, jobject packet, jobject listeners) {
+    if(watcher && !quiet && watcher(env, self, packet)) {
+        return JNI_TRUE;
+    }
+
     return keep(env, Outbound, self, packet, listeners, packet);
+}
+
+void send_quiet(JNIEnv* env, jobject manager, jobject packet, jobject listeners) {
+    bool was = quiet;
+    quiet = true;
+    env->CallVoidMethod(manager, send_mid, packet, listeners);
+    jni_util::clear(env);
+    quiet = was;
 }
 
 jboolean JNICALL native_hold_in(JNIEnv* env, jclass, jobject self, jobject context, jobject packet) {
@@ -110,7 +125,11 @@ void let_through(JNIEnv* env, int way, const std::vector<Held>& taken, bool repl
     jmethodID mid = way == Outbound ? send_mid : read_mid;
 
     for(const Held& held : taken) {
-        if(replay) {
+        if(replay && way == Outbound) {
+            send_quiet(env, held.self, held.first, held.second);
+        }
+
+        if(replay && way == Inbound) {
             env->CallVoidMethod(held.self, mid, held.first, held.second);
             jni_util::clear(env);
         }
@@ -335,6 +354,28 @@ void claim(JNIEnv* env, unsigned owner, int way, bool on, bool replay) {
 void release_aged(JNIEnv* env, unsigned owner, int way, long min_age_ms) {
     if(state == State::Ready) {
         let_through(env, way, take(owner, way, min_age_ms), true);
+    }
+}
+
+void watch_out(Watcher fn) {
+    watcher = fn;
+}
+
+void dispatch(JNIEnv* env, jobject net, jobject packet) {
+    if(state != State::Ready) {
+        return;
+    }
+
+    if(!no_listeners) {
+        jclass listener = jni_util::load_class(env, manager, "io/netty/util/concurrent/GenericFutureListener");
+        jobjectArray empty = listener ? env->NewObjectArray(0, listener, nullptr) : nullptr;
+        no_listeners = empty ? static_cast<jobjectArray>(env->NewGlobalRef(empty)) : nullptr;
+        jni_util::clear(env);
+        jni_util::drop(env, {listener, empty});
+    }
+
+    if(!keep(env, Outbound, net, packet, no_listeners, packet)) {
+        send_quiet(env, net, packet, no_listeners);
     }
 }
 

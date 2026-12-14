@@ -6,6 +6,7 @@
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
 #include "../../jni/world_render.h"
+#include "../utility/anti_bot.h"
 
 #include <algorithm>
 #include <cctype>
@@ -210,7 +211,9 @@ bool wanted(player::Kind kind) {
 }
 
 jboolean JNICALL native_hide(JNIEnv* env, jclass, jobject entity) {
-    return active && wanted(player::kind_of(env, entity)) ? JNI_TRUE : JNI_FALSE;
+    bool shown = active && wanted(player::kind_of(env, entity)) && !anti_bot::is_bot(env, entity);
+
+    return shown ? JNI_TRUE : JNI_FALSE;
 }
 
 bool invokes(const class_patch::Instruction& ins) {
@@ -839,7 +842,7 @@ void add_tag(JNIEnv* env, jobject entity, const world_render::View& view) {
     Tag tag;
     tag.kind = player::kind_of(env, entity);
 
-    if(!wanted(tag.kind) || !place_tag(env, entity, view, tag)) {
+    if(!wanted(tag.kind) || anti_bot::is_bot(env, entity) || !place_tag(env, entity, view, tag)) {
         return;
     }
 

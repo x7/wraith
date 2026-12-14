@@ -4,6 +4,7 @@
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
 #include "../../jni/world_render.h"
+#include "../utility/anti_bot.h"
 
 #include <imgui.h>
 
@@ -90,6 +91,10 @@ bool wanted(JNIEnv* env, jobject self, jobject entity) {
     float max_hp = 0.0f;
 
     if(!entity || env->IsSameObject(entity, self) || player::kind_of(env, entity) != player::Kind::Player) {
+        return false;
+    }
+
+    if(anti_bot::is_bot(env, entity)) {
         return false;
     }
 

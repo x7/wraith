@@ -2,6 +2,7 @@
 #include "rotation.h"
 #include "../jni/game.h"
 #include "../jni/jni_util.h"
+#include "model_yaw.h"
 
 #include <algorithm>
 #include <random>
@@ -94,6 +95,7 @@ void ModuleManager::update(JNIEnv* env, bool in_game) {
     }
 
     rotation::end_frame(env);
+    model_yaw::end_frame(env);
     jobject player = in_game ? game.local_player(env) : nullptr;
     bool playing = player != nullptr;
     jni_util::drop(env, {player});

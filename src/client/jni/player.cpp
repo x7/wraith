@@ -131,6 +131,8 @@ jfieldID damage_fid = nullptr;
 jfieldID max_damage_fid = nullptr;
 bool angles_resolved = false;
 Rotations rotation_info;
+bool reported_resolved = false;
+jfieldID reported_fids[2] = {};
 jfieldID view_fid = nullptr;
 bool view_resolved = false;
 bool item_id_resolved = false;
@@ -425,6 +427,55 @@ bool learn_rotations(const std::vector<class_patch::Instruction>& code, const st
     std::copy(names.begin(), names.end(), rotation_info.names);
 
     return true;
+}
+
+std::string reported_partner(const std::vector<class_patch::Instruction>& code, const std::string& angle, const std::string& owner) {
+    for(size_t idx = 0; idx + 3 < code.size(); idx++) {
+        bool reads = code[idx].op == 0xB4 && code[idx].name == angle && code[idx].desc == "F";
+        bool diff = code[idx + 1].op == 0x2A && code[idx + 2].op == 0xB4 && code[idx + 2].desc == "F" && code[idx + 2].owner == owner;
+
+        if(reads && diff && code[idx + 3].op == 0x66 && code[idx + 3].next == 0x8D) {
+            return code[idx + 2].name;
+        }
+    }
+
+    return "";
+}
+
+bool learn_reported(JNIEnv* env, jvmtiEnv* jvmti, jclass cls) {
+    std::string owner = jni_util::class_name(jvmti, cls);
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(jvmti, cls)) {
+        std::vector<class_patch::Instruction> code = method.mods & jni_util::kNoBody ? std::vector<class_patch::Instruction>() : class_patch::live_code(jvmti, cls, method.id);
+        std::string pitch = reported_partner(code, rotation_info.names[Pitch], owner);
+        std::string yaw = reported_partner(code, rotation_info.names[Yaw], owner);
+
+        if(!pitch.empty() && !yaw.empty()) {
+            reported_fids[Pitch] = env->GetFieldID(cls, pitch.c_str(), "F");
+            reported_fids[Yaw] = env->GetFieldID(cls, yaw.c_str(), "F");
+
+            return !jni_util::clear(env) && reported_fids[Pitch] && reported_fids[Yaw];
+        }
+    }
+
+    return false;
+}
+
+void resolve_reported(JNIEnv* env, jobject player) {
+    reported_resolved = true;
+    jvmtiEnv* jvmti = jni_util::jvmti(env);
+    jclass start = env->GetObjectClass(player);
+    bool found = false;
+
+    jni_util::walk_hierarchy(env, start, [&](jclass cls) {
+        found = learn_reported(env, jvmti, cls);
+
+        return found;
+    });
+
+    reported_fids[Yaw] = found ? reported_fids[Yaw] : nullptr;
+    env->DeleteLocalRef(start);
+    wraith_log << "[Wraith] Reported rotation: ok=" << found << std::endl;
 }
 
 void resolve_angles(JNIEnv* env, jobject entity) {
@@ -1216,6 +1267,19 @@ const Rotations* rotations(JNIEnv* env, jobject entity) {
     }
 
     return rotation_info.fids[PrevYaw] ? &rotation_info : nullptr;
+}
+
+void sync_reported(JNIEnv* env, jobject player) {
+    if(!reported_resolved && rotations(env, player)) {
+        resolve_reported(env, player);
+    }
+
+    if(!reported_fids[Yaw]) {
+        return;
+    }
+
+    env->SetFloatField(player, reported_fids[Yaw], env->GetFloatField(player, rotation_info.fids[Yaw]));
+    env->SetFloatField(player, reported_fids[Pitch], env->GetFloatField(player, rotation_info.fids[Pitch]));
 }
 
 bool view_angles(JNIEnv* env, jobject entity, float partial, float& yaw, float& pitch) {

@@ -50,18 +50,21 @@ set(CLIENT_SOURCES
     jni/mouse_over_patch.cpp
     jni/inventory.cpp
     jni/player.cpp
+    jni/tab_list.cpp
     jni/world_render.cpp
     hooks/hook.cpp
     hooks/gl_util.cpp
     hooks/gl_hook.cpp
     hooks/focus.cpp
     config/config_manager.cpp
+    modules/model_yaw.cpp
     modules/module.cpp
     modules/rotation.cpp
     modules/combat/aim_assist.cpp
     modules/combat/auto_weapon.cpp
     modules/combat/hit_select.cpp
     modules/combat/hitboxes.cpp
+    modules/combat/lag_range.cpp
     modules/combat/left_clicker.cpp
     modules/combat/piercing.cpp
     modules/combat/reach.cpp
@@ -80,6 +83,7 @@ set(CLIENT_SOURCES
     modules/movement/safe_walk.cpp
     modules/movement/sprint.cpp
     modules/utility/auto_rod.cpp
+    modules/utility/anti_bot.cpp
     modules/utility/auto_tool.cpp
     modules/utility/blink.cpp
     modules/utility/block_in.cpp

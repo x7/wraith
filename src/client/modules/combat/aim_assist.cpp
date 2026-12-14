@@ -6,6 +6,7 @@
 #include "../../jni/player.h"
 #include "../../jni/world_render.h"
 #include "weapons.h"
+#include "../utility/anti_bot.h"
 
 #include <algorithm>
 #include <chrono>
@@ -223,7 +224,7 @@ bool aim_at(JNIEnv* env, jobject entity, const Tuning& tuning, float partial, co
 bool valid_target(JNIEnv* env, const Tuning& tuning, jobject self, jobject entity, Aim& aim) {
     float max_hp = 0.0f;
 
-    if(!entity || env->IsSameObject(entity, self)) {
+    if(!entity || env->IsSameObject(entity, self) || anti_bot::is_bot(env, entity)) {
         return false;
     }
 

@@ -4,6 +4,7 @@
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
+#include "../utility/anti_bot.h"
 
 #include <algorithm>
 #include <chrono>
@@ -95,7 +96,9 @@ bool paused(JNIEnv* env, long since) {
 }
 
 bool should_skip(JNIEnv* env, jobject target) {
-    if(player::kind_of(env, target) != player::Kind::Player || random_between(0.0f, 100.0f) >= chance) {
+    bool bot = player::kind_of(env, target) != player::Kind::Player || anti_bot::is_bot(env, target);
+
+    if(bot || random_between(0.0f, 100.0f) >= chance) {
         return false;
     }
 
