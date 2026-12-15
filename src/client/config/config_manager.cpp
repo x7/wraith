@@ -102,8 +102,9 @@ bool read_value(Module& module, const std::string& key, const std::string& value
     }
 
     bool is_slider = setting->type == SettingType::Slider || setting->type == SettingType::Range;
+    int last_mode = std::max(static_cast<int>(setting->modes.size()) - 1, 0);
     setting->bool_val = setting->type == SettingType::Toggle ? value == "true" : setting->bool_val;
-    setting->mode_index = setting->type == SettingType::Mode ? static_cast<int>(number) : setting->mode_index;
+    setting->mode_index = setting->type == SettingType::Mode ? std::clamp(static_cast<int>(number), 0, last_mode) : setting->mode_index;
     setting->float_val = is_slider ? snap_slider(*setting, number) : setting->float_val;
     setting->high_val = setting->type == SettingType::Range ? setting->float_val : setting->high_val;
 
