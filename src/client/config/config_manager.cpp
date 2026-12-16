@@ -64,6 +64,14 @@ std::vector<std::string> parse_friends(const std::string& value) {
     return names;
 }
 
+float read_number(const std::string& value) {
+    std::istringstream stream(value);
+    float number = 0.0f;
+    stream >> number;
+
+    return number;
+}
+
 float snap_slider(const Setting& setting, float value) {
     if(setting.step > 0.0f) {
         value = std::round(value / setting.step) * setting.step;
@@ -76,7 +84,7 @@ bool read_value(Module& module, const std::string& key, const std::string& value
     bool is_max_key = key.size() > 4 && key.compare(key.size() - 4, 4, " Max") == 0;
     Setting* setting = module.setting(key);
     Setting* range = !setting && is_max_key ? module.setting(key.substr(0, key.size() - 4)) : nullptr;
-    float number = std::strtof(value.c_str(), nullptr);
+    float number = read_number(value);
 
     if(key == "enabled" || key == "hold") {
         bool& flag = key == "enabled" ? module.enabled : module.hold_bind;
@@ -285,7 +293,7 @@ bool ConfigManager::load(const std::string& name) {
 
         if(!in_module && (key == "gui_x" || key == "gui_y")) {
             float& axis = key == "gui_x" ? gui_position.x : gui_position.y;
-            axis = std::strtof(value.c_str(), nullptr);
+            axis = read_number(value);
             has_position = true;
             continue;
         }
