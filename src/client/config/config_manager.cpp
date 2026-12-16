@@ -129,7 +129,7 @@ ConfigManager::ConfigManager() {
         int key = tab == std::string::npos ? 0 : std::atoi(line.substr(0, tab).c_str());
         std::string name = tab == std::string::npos ? "" : line.substr(tab + 1);
 
-        if(!name.empty() && key != 0) {
+        if(!name.empty() && key != 0 && fs::exists(profile_path(name))) {
             binds[name] = key;
         }
     }
@@ -324,6 +324,7 @@ bool ConfigManager::load(const std::string& name) {
 
 bool ConfigManager::remove(const std::string& name) {
     profiles_dirty = true;
+    set_profile_bind(name, 0);
     std::string path = profile_path(name);
 
     if(!fs::exists(path)) {

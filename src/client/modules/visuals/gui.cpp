@@ -1036,6 +1036,7 @@ void Gui::render() {
 
         if(removed) {
             config.remove(profile);
+            binding_profile.clear();
         }
     }
 
