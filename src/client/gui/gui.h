@@ -76,6 +76,14 @@ void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, cons
 void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float shadow_size, float opacity);
 void draw_category_icon(ImDrawList* draw_list, const std::string& name, ImVec2 center, ImU32 color);
 
+struct PointerLook {
+    bool arrow = false;
+    float radius = 60.0f;
+    float size = 14.0f;
+};
+
+void draw_pointer(ImDrawList* draw_list, const PointerLook& look, float angle, ImU32 color, const char* label);
+
 class Gui {
 public:
     static Gui& instance();

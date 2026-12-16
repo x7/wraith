@@ -43,6 +43,7 @@ set(CLIENT_SOURCES
     audio/click_sound.cpp
     jni/game.cpp
     jni/mc_mappings.cpp
+    jni/item_icons.cpp
     jni/jni_util.cpp
     jni/packet_hold.cpp
     jni/camera_split.cpp
@@ -112,6 +113,7 @@ set(CLIENT_SOURCES
     modules/visuals/freecam.cpp
     modules/visuals/freelook.cpp
     modules/visuals/gui.cpp
+    modules/visuals/indicators.cpp
     modules/visuals/item_esp.cpp
     modules/visuals/module_list.cpp
     modules/visuals/no_hurt_cam.cpp

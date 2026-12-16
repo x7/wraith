@@ -205,6 +205,51 @@ ImU32 team_color(char code) {
     return color ? color : IM_COL32(255, 255, 255, 255);
 }
 
+namespace {
+constexpr float kPointerRadians = 3.14159265f / 180.0f;
+constexpr ImU32 kPointerOutline = IM_COL32(0, 0, 0, 160);
+constexpr ImU32 kPointerShadow = IM_COL32(0, 0, 0, 200);
+constexpr ImU32 kPointerLabel = IM_COL32(255, 255, 255, 255);
+constexpr float kPointerNotch = 0.4f;
+constexpr float kPointerLabelGap = 3.0f;
+}
+
+void draw_pointer(ImDrawList* draw_list, const PointerLook& look, float angle, ImU32 color, const char* label) {
+    ImVec2 center(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f);
+    ImVec2 dir(std::sin(angle * kPointerRadians), -std::cos(angle * kPointerRadians));
+    ImVec2 side(-dir.y * look.size * 0.6f, dir.x * look.size * 0.6f);
+    ImVec2 base(center.x + dir.x * look.radius, center.y + dir.y * look.radius);
+    ImVec2 tip(base.x + dir.x * look.size, base.y + dir.y * look.size);
+    ImVec2 left(base.x + side.x, base.y + side.y);
+    ImVec2 right(base.x - side.x, base.y - side.y);
+    ImVec2 notch(base.x + dir.x * look.size * kPointerNotch, base.y + dir.y * look.size * kPointerNotch);
+
+    if(look.arrow) {
+        ImVec2 points[4] = {tip, left, notch, right};
+        draw_list->AddTriangleFilled(tip, left, notch, color);
+        draw_list->AddTriangleFilled(tip, notch, right, color);
+        draw_list->AddPolyline(points, 4, kPointerOutline, ImDrawFlags_Closed, 1.0f);
+    }
+
+    if(!look.arrow) {
+        draw_list->AddTriangleFilled(tip, left, right, color);
+        draw_list->AddTriangle(tip, left, right, kPointerOutline, 1.0f);
+    }
+
+    ImFont* font = Gui::instance().title_font();
+
+    if(!font || !label || !label[0]) {
+        return;
+    }
+
+    float text_size = std::max(10.0f, look.size * 1.2f);
+    ImVec2 dim = font->CalcTextSizeA(text_size, FLT_MAX, 0.0f, label);
+    float reach = (std::fabs(dir.x) * dim.x + std::fabs(dir.y) * dim.y) * 0.5f + kPointerLabelGap;
+    ImVec2 pos(tip.x + dir.x * reach - dim.x * 0.5f, tip.y + dir.y * reach - dim.y * 0.5f);
+    draw_list->AddText(font, text_size, ImVec2(pos.x + 1.0f, pos.y + 1.0f), kPointerShadow, label);
+    draw_list->AddText(font, text_size, pos, kPointerLabel, label);
+}
+
 void scale_vertices(ImDrawList* draw_list, int start, ImVec2 pivot, float scale) {
     for(int idx = start; idx < draw_list->VtxBuffer.Size; idx++) {
         ImVec2& pos = draw_list->VtxBuffer[idx].pos;
