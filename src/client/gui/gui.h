@@ -117,6 +117,10 @@ public:
         return font_small;
     }
 
+    ImFont* nametag_font() const {
+        return font_nametag ? font_nametag : font_title;
+    }
+
     ImFont* title_font() const {
         return font_title;
     }
@@ -162,6 +166,7 @@ private:
     ImVec2 window_pos;
 
     ImFont* font_title = nullptr;
+    ImFont* font_nametag = nullptr;
     ImFont* font_bold = nullptr;
     ImFont* font_main = nullptr;
     ImFont* font_small = nullptr;

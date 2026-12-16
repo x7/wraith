@@ -6,6 +6,7 @@
 #include "../../jni/game.h"
 
 #include "../../gui/fonts/quicksand_font.h"
+#include "../../gui/fonts/barlow_bold.h"
 
 #include <algorithm>
 #include <cctype>
@@ -660,6 +661,7 @@ void Gui::apply_theme() {
     font_small = add_font(atlas, quicksand_medium_ttf, quicksand_medium_ttf_size, 12.5f);
     font_bold = add_font(atlas, quicksand_bold_ttf, quicksand_bold_ttf_size, 15.0f);
     font_title = add_font(atlas, quicksand_bold_ttf, quicksand_bold_ttf_size, 20.0f);
+    font_nametag = atlas->AddFontFromMemoryCompressedBase85TTF(barlow_bold_compressed_data_base85, 36.0f);
 }
 
 void Gui::set_position(ImVec2 pos) {

@@ -9,6 +9,8 @@
 #include "../../jni/world_render.h"
 #include "../utility/anti_bot.h"
 
+#include <imgui_internal.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
@@ -66,14 +68,6 @@ struct Tag {
     std::vector<Equip> equip;
 };
 
-struct Layout {
-    float font;
-    float numbers;
-    float scale;
-    ImVec2 min;
-    ImVec2 max;
-};
-
 struct ItemLook {
     std::vector<int> ids;
     ImU32 color;
@@ -88,9 +82,6 @@ constexpr int kSlots = 5;
 constexpr ImU32 kGood = IM_COL32(72, 235, 110, 255);
 constexpr ImU32 kHurt = IM_COL32(255, 198, 38, 255);
 constexpr ImU32 kLow = IM_COL32(250, 70, 70, 255);
-constexpr ImU32 kCard = IM_COL32(10, 11, 16, 115);
-constexpr ImU32 kEdge = IM_COL32(255, 255, 255, 20);
-constexpr ImU32 kShadow = IM_COL32(0, 0, 0, 35);
 const char* kHideSig = "(Ljava/lang/Object;)Z";
 const char* kHeart[9] = {"..KK.KK..", ".KRRKRRK.", "KRPRRRRRK", "KRRRRRRRK", "KDRRRRRDK", ".KDRRRDK.", "..KDRDK..", "...KDK...", "....K...."};
 const uint16_t kHelmet[10] = {0x0FC, 0x1FE, 0x1FE, 0x1FE, 0x1CE, 0x186, 0x186, 0x000, 0x000, 0x000};
@@ -549,107 +540,124 @@ void draw_item(ImDrawList* draw_list, const Equip& equip, ImVec2 pos, float size
     draw_mask(draw_list, mask, pos, size, with_alpha(item_color(equip.info.id), fade));
 }
 
-void draw_panel(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float fade) {
-    draw_list->AddRectFilled(ImVec2(min.x, min.y + 1.0f), ImVec2(max.x, max.y + 1.5f), with_alpha(kShadow, fade), rounding);
-    draw_list->AddRectFilled(min, max, with_alpha(kCard, fade), rounding);
-    draw_list->AddRect(min, max, with_alpha(kEdge, fade), rounding, 0, 1.0f);
+void draw_plate(ImDrawList* draw_list, ImVec2 start, ImVec2 end, float rounding, float fade, ImU32 tint) {
+    float drop = std::max(1.0f, std::round(rounding * 0.16f));
+    ImVec2 shadow_start(start.x - 1.0f, start.y + drop);
+    ImVec2 shadow_end(end.x + 1.0f, end.y + drop + 1.0f);
+    draw_list->AddRectFilled(shadow_start, shadow_end, with_alpha(IM_COL32(0, 0, 0, 60), fade), rounding + 1.0f);
+    int first_vertex = draw_list->VtxBuffer.Size;
+    draw_list->AddRectFilled(start, end, with_alpha(theme::sidebar, fade * 0.94f), rounding);
+    ImVec2 fade_end(std::min(end.x, start.x + (end.y - start.y) * 2.6f), end.y);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(draw_list, first_vertex, draw_list->VtxBuffer.Size, start, fade_end,
+        mix(theme::panel, tint, 0.14f), theme::sidebar);
+    draw_list->AddRect(start, end, with_alpha(theme::text, fade * 0.12f), rounding);
+    draw_list->AddLine(ImVec2(start.x + rounding, start.y + 0.5f), ImVec2(end.x - rounding, start.y + 0.5f), with_alpha(theme::text, fade * 0.12f));
 }
 
 void draw_durability(ImDrawList* draw_list, const player::StackInfo& info, ImVec2 slot_min, float slot, float sprite, float bar_y, float fade) {
     float pct = std::clamp(1.0f - static_cast<float>(info.damage) / info.max_damage, 0.0f, 1.0f);
     float margin = (slot - sprite) * 0.5f;
     float track = slot - margin * 2.0f;
-    float bar_h = std::max(1.5f, slot * 0.08f);
-    float x = slot_min.x + margin;
+    float bar_h = std::max(1.0f, std::round(slot * 0.065f));
+    float x = slot_min.x + std::round(margin);
     ImU32 colors[3] = {kGood, kHurt, kLow};
-    draw_list->AddRectFilled(ImVec2(x, bar_y), ImVec2(x + track, bar_y + bar_h), with_alpha(IM_COL32(0, 0, 0, 180), fade), bar_h * 0.5f);
+    draw_list->AddRectFilled(ImVec2(x, bar_y), ImVec2(x + track, bar_y + bar_h), with_alpha(theme::border_hi, fade), bar_h * 0.5f);
     draw_list->AddRectFilled(ImVec2(x, bar_y), ImVec2(x + std::clamp(track * pct, 1.0f, track), bar_y + bar_h), with_alpha(tier(pct, 0.6f, 0.3f, colors), fade), bar_h * 0.5f);
 }
 
-void draw_count(ImDrawList* draw_list, ImFont* font, int count, ImVec2 slot_max, const Layout& layout, float fade) {
-    char buf[8];
-    std::snprintf(buf, sizeof(buf), "%d", count);
-    float size = std::max(8.0f, layout.font * 0.65f);
-    ImVec2 dim = font->CalcTextSizeA(size, FLT_MAX, 0.0f, buf);
-    ImVec2 pos(slot_max.x - dim.x - 2.0f * layout.scale, slot_max.y - dim.y - 1.5f * layout.scale);
-    draw_list->AddText(font, size, ImVec2(pos.x + 1.0f, pos.y + 1.0f), with_alpha(IM_COL32(0, 0, 0, 200), fade), buf);
-    draw_list->AddText(font, size, pos, with_alpha(IM_COL32(255, 255, 255, 255), fade), buf);
-}
-
-void draw_slot(ImDrawList* draw_list, ImFont* font, const Equip& equip, ImVec2 min, float size, const Layout& layout, float fade) {
-    ImVec2 max(min.x + size, min.y + size);
-    bool worn = equip.info.max_damage > 0;
-    float sprite = std::floor(size * 0.72f);
-    float sx = std::floor(min.x + (size - sprite) * 0.5f);
-    float sy = std::floor(worn ? min.y + (size - sprite) * 0.28f : min.y + (size - sprite) * 0.5f);
-    draw_panel(draw_list, min, max, std::max(1.5f, size * 0.18f), fade);
-    draw_item(draw_list, equip, ImVec2(sx, sy), sprite, fade);
-
-    if(worn) {
-        draw_durability(draw_list, equip.info, min, size, sprite, std::floor(sy + sprite + std::max(1.0f, size * 0.05f)), fade);
-    }
-
-    if(equip.info.count > 1) {
-        draw_count(draw_list, font, equip.info.count, max, layout, fade);
-    }
-}
-
-void draw_equipment(ImDrawList* draw_list, ImFont* font, const Tag& tag, const Layout& layout, float fade) {
-    float size = (layout.max.y - layout.min.y) * 1.08f;
-    float gap = std::max(1.5f, 3.0f * layout.scale);
-    float width = tag.equip.size() * size + (tag.equip.size() - 1) * gap;
-    float x = std::floor(tag.x * ImGui::GetIO().DisplaySize.x - width * 0.5f + 0.5f);
-    float y = std::floor(layout.min.y - size - std::max(2.5f, 3.5f * layout.scale) + 0.5f);
+void draw_equipment(ImDrawList* draw_list, ImFont* font, const Tag& tag, ImVec2 anchor, float size, float fade) {
+    float slot = std::max(16.0f, std::round(size * 1.26f));
+    float sprite = std::round(slot * 0.73f);
+    float gap = std::max(2.0f, std::round(size * 0.12f));
+    float width = tag.equip.size() * (slot + gap) - gap;
+    float left = std::round(anchor.x - width * 0.5f);
+    float top = anchor.y - slot - gap;
 
     for(size_t i = 0; i < tag.equip.size(); i++) {
-        draw_slot(draw_list, font, tag.equip[i], ImVec2(std::floor(x + i * (size + gap) + 0.5f), y), size, layout, fade);
+        const Equip& equip = tag.equip[i];
+        ImVec2 origin(left + i * (slot + gap), top);
+        draw_plate(draw_list, origin, ImVec2(origin.x + slot, top + slot), std::round(slot * 0.22f), fade, theme::muted);
+        float inset = std::round((slot - sprite) * 0.5f);
+        ImVec2 corner(origin.x + inset, top + (equip.info.max_damage > 0 ? std::floor(inset * 0.55f) : inset));
+        draw_item(draw_list, equip, corner, sprite, fade);
+
+        if(equip.info.max_damage > 0) {
+            draw_durability(draw_list, equip.info, origin, slot, sprite, corner.y + sprite + 1.0f, fade);
+        }
+
+        if(equip.info.count > 1) {
+            std::string count = std::to_string(equip.info.count);
+            float count_size = std::max(9.0f, std::round(size * 0.60f));
+            float count_width = font->CalcTextSizeA(count_size, FLT_MAX, 0.0f, count.c_str()).x;
+            ImVec2 position(origin.x + slot - count_width - 2.0f, top + slot - count_size - 1.0f);
+            draw_list->AddText(font, count_size, ImVec2(position.x + 1.0f, position.y + 1.0f), with_alpha(IM_COL32_BLACK, fade), count.c_str());
+            draw_list->AddText(font, count_size, position, with_alpha(IM_COL32_WHITE, fade), count.c_str());
+        }
     }
 }
 
 void draw_tag(ImDrawList* draw_list, ImFont* font, const Tag& tag, float focal) {
-    float fade = tag.dist > kFadeStart ? std::clamp(1.0f - (tag.dist - kFadeStart) / (kFadeEnd - kFadeStart), 0.0f, 1.0f) : 1.0f;
-    float size = std::clamp(0.24f / std::max(tag.dist, 1.0f) * focal * scale * 0.88f, 9.5f * scale, 36.0f * scale);
-    Layout layout = {size, size * 0.86f, size / font->FontSize, {}, {}};
-    ImU32 hp_colors[3] = {kGood, kHurt, kLow};
-    char hp_buf[16];
-    char dist_buf[16];
-    std::snprintf(hp_buf, sizeof(hp_buf), "%d", static_cast<int>(std::round(tag.hp)));
-    std::snprintf(dist_buf, sizeof(dist_buf), "%dm", static_cast<int>(std::round(tag.dist)));
+    float fade = std::clamp((kFadeEnd - tag.dist) / (kFadeEnd - kFadeStart), 0.0f, 1.0f);
+
+    if(fade <= 0.0f) {
+        return;
+    }
+
+    float size = std::max(11.0f, std::round(std::clamp(0.22f * focal / std::max(tag.dist, 1.0f), 14.0f, 36.0f) * scale));
+    float numbers = std::max(10.0f, std::round(size * 0.82f));
+    float heart = std::max(9.0f, std::round(numbers * 0.78f));
+    float gap = std::max(2.0f, std::round(size * 0.18f));
+    float padding = std::round(size * 0.36f);
+    float spacing = std::max(4.0f, std::round(size * 0.30f));
+    float badge_padding = std::round(size * 0.23f);
     std::vector<Span> spans = parse_spans(tag.text, name_color(tag.kind));
-    float hp_w = font->CalcTextSizeA(layout.numbers, FLT_MAX, 0.0f, hp_buf).x;
-    float dist_w = font->CalcTextSizeA(layout.numbers, FLT_MAX, 0.0f, dist_buf).x;
-    float heart = std::max(7.5f, std::round(size * 0.6f));
-    float pad_x = std::max(6.0f, std::round(7.5f * layout.scale));
-    float pad_y = std::max(3.0f, std::round(4.0f * layout.scale));
-    float heart_gap = std::max(2.5f, std::round(3.5f * layout.scale));
-    float gap = std::max(3.5f, std::round(4.5f * layout.scale));
-    float box_w = hp_w + heart_gap + heart + gap + spans_width(font, size, spans) + gap + dist_w + pad_x * 2.0f;
-    float box_h = 0.72f * size + pad_y * 2.0f;
+    std::string points = std::to_string(static_cast<int>(std::round(tag.hp)));
+    std::string distance = std::to_string(static_cast<int>(std::round(tag.dist))) + "m";
+    float name_width = std::ceil(spans_width(font, size, spans));
+    float points_width = std::ceil(font->CalcTextSizeA(numbers, FLT_MAX, 0.0f, points.c_str()).x);
+    float distance_width = std::ceil(font->CalcTextSizeA(numbers, FLT_MAX, 0.0f, distance.c_str()).x);
+    float badge_width = heart + points_width + gap + badge_padding * 2.0f;
+    float divider_space = std::round(size * 0.18f);
+    float width = padding + spacing * 2.0f + divider_space + name_width + distance_width + badge_width + gap;
+    float height = size + gap * 3.0f;
     ImVec2 display = ImGui::GetIO().DisplaySize;
-    layout.min = ImVec2(std::floor(tag.x * display.x - box_w * 0.5f + 0.5f), std::floor(tag.y * display.y - box_h * 0.5f + 0.5f));
-    layout.max = ImVec2(layout.min.x + box_w, layout.min.y + box_h);
-    draw_panel(draw_list, layout.min, layout.max, std::max(2.5f, std::round(box_h * 0.22f)), fade);
+    float center = std::round(tag.x * display.x);
+    ImVec2 start(std::round(center - width * 0.5f), std::round(tag.y * display.y - height * 0.5f));
+    ImVec2 end(start.x + width, start.y + height);
+    ImU32 tint = spans.empty() || spans.front().color == IM_COL32_WHITE ? theme::accent_text : spans.front().color;
+    draw_plate(draw_list, start, end, std::round(height * 0.24f), fade, tint);
 
-    float mid = std::floor(layout.min.y + box_h * 0.5f + 0.5f);
-    float text_y = std::floor(mid - 0.52f * size - 0.5f);
-    float num_y = std::floor(mid - 0.52f * layout.numbers - 0.5f);
-    float x = layout.min.x + pad_x;
-    float pct = tag.max_hp > 0.0f ? std::clamp(tag.hp / tag.max_hp, 0.0f, 1.0f) : 1.0f;
-    draw_list->AddText(font, layout.numbers, ImVec2(x, num_y), with_alpha(tier(pct, 0.6f, 0.3f, hp_colors), fade), hp_buf);
-    x += hp_w + heart_gap;
-    draw_heart(draw_list, ImVec2(x, std::floor(mid - heart * 0.5f - 0.5f)), heart, fade);
-    x += heart + gap;
+    const ImFontGlyph* capital = font->FindGlyph('H');
+    float cap_center = (capital->Y0 + capital->Y1) * 0.5f / font->FontSize;
+    float middle = start.y + height * 0.5f;
+    float name_top = std::round(middle - size * cap_center);
+    float number_top = std::round(middle - numbers * cap_center);
+    float name_left = start.x + padding;
+    float distance_left = name_left + name_width + spacing + divider_space;
+    float divider = std::round((name_left + name_width + distance_left) * 0.5f);
+    float divider_height = std::round(size * 0.29f);
+    draw_list->AddLine(ImVec2(divider, middle - divider_height), ImVec2(divider, middle + divider_height), with_alpha(theme::text, fade * 0.23f));
+    draw_spans(draw_list, font, size, ImVec2(name_left, name_top), spans, fade);
+    draw_list->AddText(font, numbers, ImVec2(distance_left, number_top), with_alpha(IM_COL32(203, 210, 227, 255), fade), distance.c_str());
 
-    x = draw_spans(draw_list, font, size, ImVec2(x, text_y), spans, fade);
-    draw_list->AddText(font, layout.numbers, ImVec2(x + gap, num_y), with_alpha(distance_color(tag.dist), fade), dist_buf);
+    float health = tag.max_hp > 0.0f ? std::clamp(tag.hp / tag.max_hp, 0.0f, 1.0f) : 0.0f;
+    float urgency = std::clamp((0.50f - health) * 2.0f, 0.0f, 1.0f);
+    ImU32 accent = mix(IM_COL32(255, 89, 121, 255), IM_COL32(235, 32, 66, 255), urgency);
+    ImVec2 badge(end.x - gap - badge_width, start.y + gap);
+    ImVec2 badge_end(end.x - gap, end.y - gap);
+    float rounding = std::round(size * 0.23f);
+    draw_list->AddRectFilled(badge, badge_end, with_alpha(accent, fade * (0.17f + urgency * 0.52f)), rounding);
+    draw_list->AddRect(badge, badge_end, with_alpha(accent, fade * (0.15f + urgency * 0.52f)), rounding);
+    draw_heart(draw_list, ImVec2(badge.x + badge_padding, std::round(middle - heart * 0.5f)), heart, fade);
+    draw_list->AddText(font, numbers, ImVec2(badge_end.x - badge_padding - points_width, number_top), with_alpha(IM_COL32(255, 216, 221, 255), fade), points.c_str());
 
     if(!tag.equip.empty()) {
-        draw_equipment(draw_list, font, tag, layout, fade);
+        draw_equipment(draw_list, font, tag, ImVec2(center, start.y), size, fade);
     }
 }
 
 void draw_tags(ImDrawList* draw_list) {
-    ImFont* font = Gui::instance().title_font();
+    ImFont* font = Gui::instance().nametag_font();
     bool show = active && fresh && font;
     fresh = false;
 
