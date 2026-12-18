@@ -36,6 +36,7 @@ State state = State::Unknown;
 jvmtiEnv* patcher = nullptr;
 jclass manager = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 jclass local_channel = nullptr;
 jclass packet_class = nullptr;
 jclass keep_in = nullptr;
@@ -288,7 +289,7 @@ std::vector<unsigned char> prefix_hold(const unsigned char* data, size_t length,
         0xB1,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 3);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 3);
 }
 
 std::vector<unsigned char> patch_manager(const unsigned char* data, size_t length) {
@@ -331,6 +332,7 @@ bool ready(JNIEnv* env) {
         {"hold_out", kHoldSig, reinterpret_cast<void*>(native_hold_out)},
         {"hold_in", kHoldSig, reinterpret_cast<void*>(native_hold_in)},
     });
+    gate = class_patch::has_gate(env, helper);
     bool ok = helper && class_patch::retransform(env, patcher, manager);
     state = ok ? State::Ready : State::Unavailable;
     learn_keep_alive(env);
@@ -344,7 +346,12 @@ void claim(JNIEnv* env, unsigned owner, int way, bool on, bool replay) {
         return;
     }
 
+    if(on) {
+        class_patch::set_gate(env, helper, true);
+    }
+
     set_holder(owner, way, on);
+    class_patch::set_gate(env, helper, holders[Outbound] || holders[Inbound] || watcher);
 
     if(!on) {
         let_through(env, way, take(owner, way, 0), replay);

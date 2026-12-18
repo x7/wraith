@@ -40,6 +40,7 @@ jvmtiEnv* patcher = nullptr;
 jclass entity = nullptr;
 jclass renderer = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 jobject player_ref = nullptr;
 std::string helper_name;
 std::string set_angles;
@@ -238,6 +239,7 @@ bool define_helper(JNIEnv* env) {
         {"looking", kLookingSig, reinterpret_cast<void*>(native_looking)},
         {"camera", kCameraSig, reinterpret_cast<void*>(native_camera)},
     });
+    gate = class_patch::has_gate(env, helper);
 
     return helper != nullptr;
 }
@@ -261,7 +263,7 @@ std::vector<unsigned char> patch_set_angles(const unsigned char* data, size_t le
         0xB1,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 3);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 3);
 }
 
 std::vector<unsigned char> patch_orient_camera(const unsigned char* data, size_t length) {
@@ -315,7 +317,7 @@ std::vector<unsigned char> prefix_handler(const std::vector<unsigned char>& data
         0xB8, static_cast<uint8_t>(camera_ref >> 8), static_cast<uint8_t>(camera_ref),
         0xAE,
     };
-    std::vector<unsigned char> result = class_patch::insert_prefix(data.data(), data.size(), info, code_pos, pool, prefix, 1);
+    std::vector<unsigned char> result = class_patch::insert_prefix(data.data(), data.size(), info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 
     return result.empty() ? data : result;
 }
@@ -381,6 +383,7 @@ void hold(JNIEnv* env, jobject player, unsigned owner, bool on) {
     }
 
     looking = holders != 0;
+    class_patch::set_gate(env, helper, looking);
 }
 
 bool held(unsigned owner) {

@@ -7,6 +7,8 @@
 
 namespace wraith::class_patch {
 namespace {
+const char* kGateField = "on";
+
 bool shift_first_frame(std::vector<unsigned char>& frames) {
     uint8_t tag = frames[0];
 
@@ -673,6 +675,8 @@ jclass native_helper(JNIEnv* env, jclass anchor, const std::string& name, const 
     uint16_t super_class = writer.class_ref("java/lang/Object");
     std::vector<JNINativeMethod> methods;
 
+    writer.add_field(kGateField, "Z", 0x0009);
+
     for(const Native& native : natives) {
         writer.add_native(native.name, native.sig);
         methods.push_back({const_cast<char*>(native.name), const_cast<char*>(native.sig), native.fn});
@@ -691,5 +695,37 @@ jclass native_helper(JNIEnv* env, jclass anchor, const std::string& name, const 
     env->DeleteGlobalRef(cls);
 
     return nullptr;
+}
+
+namespace {
+jfieldID gate_field(JNIEnv* env, jclass helper) {
+    jfieldID fid = helper ? env->GetStaticFieldID(helper, kGateField, "Z") : nullptr;
+
+    return jni_util::clear(env) ? nullptr : fid;
+}
+}
+
+bool has_gate(JNIEnv* env, jclass helper) {
+    return gate_field(env, helper) != nullptr;
+}
+
+void set_gate(JNIEnv* env, jclass helper, bool on) {
+    jfieldID fid = gate_field(env, helper);
+
+    if(fid) {
+        env->SetStaticBooleanField(helper, fid, on ? JNI_TRUE : JNI_FALSE);
+    }
+}
+
+std::vector<uint8_t> gated(ClassWriter& pool, const std::string& helper_name, const std::vector<uint8_t>& prefix) {
+    uint16_t gate_ref = pool.field_ref(pool.class_ref(helper_name), kGateField, "Z");
+    uint16_t skip = static_cast<uint16_t>(prefix.size() + 3);
+    std::vector<uint8_t> code = {
+        0xB2, static_cast<uint8_t>(gate_ref >> 8), static_cast<uint8_t>(gate_ref),
+        0x99, static_cast<uint8_t>(skip >> 8), static_cast<uint8_t>(skip),
+    };
+    code.insert(code.end(), prefix.begin(), prefix.end());
+
+    return code;
 }
 }

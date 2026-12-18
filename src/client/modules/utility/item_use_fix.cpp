@@ -301,7 +301,7 @@ bool ready(JNIEnv* env, jobject player) {
 }
 
 void update(JNIEnv* env, Module& module, bool) {
-    jobject player = module.enabled && state == State::Unknown ? Game::instance().local_player(env) : nullptr;
+    jobject player = state == State::Unknown ? Game::instance().local_player(env) : nullptr;
 
     if(player) {
         ready(env, player);

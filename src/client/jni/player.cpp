@@ -4,6 +4,7 @@
 #include "game.h"
 #include "jni_util.h"
 #include "mc_mappings.h"
+#include "world_render.h"
 
 #include <algorithm>
 #include <cctype>
@@ -154,6 +155,9 @@ jfieldID in_use_fid = nullptr;
 bool entities_resolved = false;
 jfieldID entities_fid = nullptr;
 jmethodID to_array = nullptr;
+jobject frame_world = nullptr;
+jobjectArray frame_entities = nullptr;
+bool frames_tracked = false;
 bool bounds_resolved = false;
 jfieldID box_fid = nullptr;
 jfieldID box_fids[6] = {};
@@ -575,6 +579,12 @@ void resolve_use_count(JNIEnv* env, jobject player) {
         return use_count_fid != nullptr;
     });
     env->DeleteLocalRef(cls);
+}
+
+void forget_frame_entities(JNIEnv* env) {
+    jni_util::drop_global(env, {frame_world, frame_entities});
+    frame_world = nullptr;
+    frame_entities = nullptr;
 }
 
 void resolve_entities(JNIEnv* env, jobject world) {
@@ -1348,11 +1358,24 @@ jobjectArray entities(JNIEnv* env, jobject world) {
         resolve_entities(env, world);
     }
 
+    frames_tracked = world_render::frame_start(env, forget_frame_entities);
+
+    if(frame_entities && env->IsSameObject(frame_world, world)) {
+        return static_cast<jobjectArray>(env->NewLocalRef(frame_entities));
+    }
+
     jobject list = entities_fid && to_array ? env->GetObjectField(world, entities_fid) : nullptr;
     auto array = list ? static_cast<jobjectArray>(env->CallObjectMethod(list, to_array)) : nullptr;
     jni_util::drop(env, {list});
+    array = jni_util::clear(env) ? nullptr : array;
 
-    return jni_util::clear(env) ? nullptr : array;
+    if(array && frames_tracked) {
+        forget_frame_entities(env);
+        frame_world = env->NewGlobalRef(world);
+        frame_entities = static_cast<jobjectArray>(env->NewGlobalRef(array));
+    }
+
+    return array;
 }
 
 jobject box_of(JNIEnv* env, jobject entity) {

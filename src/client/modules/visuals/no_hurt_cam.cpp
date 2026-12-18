@@ -1,4 +1,5 @@
 #include "../module.h"
+#include "../../core/log.h"
 #include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
@@ -29,12 +30,20 @@ RegisterModule registration(create);
 
 const std::string kShakeNames[] = {"hurtCameraEffect", "func_78482_e", "m_51533744"};
 
+const char* kCalmSig = "()Z";
+
 jvmtiEnv* patcher = nullptr;
 jclass renderer = nullptr;
+jclass helper = nullptr;
+bool gate = false;
+std::string helper_name;
 std::string shake_method;
-bool failed = false;
-bool patched = false;
-bool want_stub = false;
+bool tried = false;
+bool active = false;
+
+jboolean JNICALL native_calm(JNIEnv*, jclass) {
+    return active ? JNI_TRUE : JNI_FALSE;
+}
 
 bool reads_field_then(const unsigned char* code, jint length, const std::vector<unsigned char>& ops) {
     for(jint i = 0; i + 3 + static_cast<jint>(ops.size()) <= length; i++) {
@@ -108,7 +117,7 @@ void find_renderer(JNIEnv* env) {
     env->DeleteLocalRef(minecraft_class);
 }
 
-std::vector<unsigned char> stub_shake_method(const unsigned char* data, size_t length) {
+std::vector<unsigned char> prefix_calm(const unsigned char* data, size_t length) {
     class_patch::ClassInfo info;
     size_t code_pos = class_patch::find_code(data, shake_method, "(F)V", info);
 
@@ -116,49 +125,53 @@ std::vector<unsigned char> stub_shake_method(const unsigned char* data, size_t l
         return {};
     }
 
-    size_t code_end = code_pos + 6 + class_patch::read_u4(data, code_pos + 2);
-    std::vector<unsigned char> just_return = {
-        data[code_pos], data[code_pos + 1], 0, 0, 0, 13,
-        0, 0, data[code_pos + 8], data[code_pos + 9],
-        0, 0, 0, 1, 0xB1,
-        0, 0, 0, 0
+    class_patch::ClassWriter pool(info.pool_count);
+    uint16_t calm_ref = pool.method_ref(pool.class_ref(helper_name), "calm", kCalmSig);
+    std::vector<uint8_t> prefix = {
+        0xB8, static_cast<uint8_t>(calm_ref >> 8), static_cast<uint8_t>(calm_ref),
+        0x99, 0x00, 0x04,
+        0xB1,
     };
-    std::vector<unsigned char> result(data, data + code_pos);
-    result.insert(result.end(), just_return.begin(), just_return.end());
-    result.insert(result.end(), data + code_end, data + length);
 
-    return result;
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 }
 
 void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
     jint length, const unsigned char* data, jint* new_length, unsigned char** new_data) {
-    if(!want_stub || !redefined || !env->IsSameObject(redefined, renderer)) {
-        return;
+    if(redefined && helper && env->IsSameObject(redefined, renderer)) {
+        class_patch::hand_back(jvmti, prefix_calm(data, static_cast<size_t>(length)), new_length, new_data);
     }
-
-    class_patch::hand_back(jvmti, stub_shake_method(data, static_cast<size_t>(length)), new_length, new_data);
 }
 
-void update(JNIEnv* env, Module& module, bool playing) {
-    if(failed || module.enabled == patched) {
-        return;
-    }
+void setup(JNIEnv* env) {
+    tried = true;
+    patcher = class_patch::create(env, on_class_file);
 
-    patcher = patcher ? patcher : class_patch::create(env, on_class_file);
-    failed = !patcher;
-
-    if(!failed && !renderer) {
+    if(patcher) {
         find_renderer(env);
-        failed = !renderer;
     }
 
-    if(failed) {
+    if(!renderer) {
         return;
     }
 
-    want_stub = module.enabled;
-    failed = !class_patch::retransform(env, patcher, renderer);
-    patched = module.enabled;
+    helper_name = jni_util::class_name(patcher, renderer) + "$NoHurtCam";
+    helper = class_patch::native_helper(env, renderer, helper_name, {
+        {"calm", kCalmSig, reinterpret_cast<void*>(native_calm)},
+    });
+    gate = class_patch::has_gate(env, helper);
+    bool ok = helper && class_patch::retransform(env, patcher, renderer);
+    helper = ok ? helper : nullptr;
+    wraith_log << "[Wraith] No Hurt Cam: patched " << helper_name << "." << shake_method << " ok=" << ok << std::endl;
+}
+
+void update(JNIEnv* env, Module& module, bool) {
+    if(!tried && Game::instance().minecraft()) {
+        setup(env);
+    }
+
+    active = module.enabled && helper;
+    class_patch::set_gate(env, helper, active);
 }
 }
 }

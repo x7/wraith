@@ -44,6 +44,7 @@ set(CLIENT_SOURCES
     jni/game.cpp
     jni/mc_mappings.cpp
     jni/item_icons.cpp
+    jni/chunks.cpp
     jni/jni_util.cpp
     jni/packet_hold.cpp
     jni/camera_split.cpp
@@ -104,6 +105,7 @@ set(CLIENT_SOURCES
     modules/utility/ping_fix.cpp
     modules/utility/timer.cpp
     modules/visuals/anti_debuff.cpp
+    modules/visuals/bedplates.cpp
     modules/visuals/block_esp.cpp
     modules/visuals/chest_esp.cpp
     modules/visuals/esp_box.cpp

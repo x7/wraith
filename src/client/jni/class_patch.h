@@ -98,4 +98,7 @@ bool retransform(JNIEnv* env, jvmtiEnv* jvmti, jclass cls);
 void hand_back(jvmtiEnv* jvmti, const std::vector<unsigned char>& bytes, jint* new_length, unsigned char** new_data);
 jclass define_class(JNIEnv* env, jclass anchor, const std::string& name, const std::vector<uint8_t>& bytes);
 jclass native_helper(JNIEnv* env, jclass anchor, const std::string& name, const std::vector<Native>& natives);
+bool has_gate(JNIEnv* env, jclass helper);
+void set_gate(JNIEnv* env, jclass helper, bool on);
+std::vector<uint8_t> gated(ClassWriter& pool, const std::string& helper_name, const std::vector<uint8_t>& prefix);
 }

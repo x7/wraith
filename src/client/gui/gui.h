@@ -74,6 +74,7 @@ ImU32 team_color(char code);
 void scale_vertices(ImDrawList* draw_list, int start, ImVec2 pivot, float scale);
 void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, const char* text);
 void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float shadow_size, float opacity);
+void draw_plate(ImDrawList* draw_list, ImVec2 start, ImVec2 end, float rounding, float fade, ImU32 tint);
 void draw_category_icon(ImDrawList* draw_list, const std::string& name, ImVec2 center, ImU32 color);
 
 struct PointerLook {

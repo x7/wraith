@@ -5,6 +5,7 @@
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
 #include "../../jni/tab_list.h"
+#include "../../jni/world_render.h"
 #include "pacer.h"
 
 #include <cctype>
@@ -51,6 +52,11 @@ struct Track {
     bool moved;
 };
 
+struct Verdict {
+    jweak entity;
+    bool bot;
+};
+
 constexpr int kTabRefreshMs = 1000;
 constexpr double kMoveGap = 0.2;
 constexpr double kSleepHeight = 1.0;
@@ -67,6 +73,9 @@ jobject last_world = nullptr;
 jfieldID uuid_fid = nullptr;
 jmethodID version_mid = nullptr;
 bool uuid_resolved = false;
+jclass system_class = nullptr;
+jmethodID identity_mid = nullptr;
+std::unordered_multimap<jint, Verdict> verdicts;
 
 bool valid_name(const std::string& name) {
     if(name.size() < 3 || name.size() > 16) {
@@ -221,25 +230,22 @@ bool name_bot(const std::string& name) {
     return checks[DuplicateName] && count != name_count.end() && count->second > 1;
 }
 
-void update(JNIEnv* env, Module& module, bool) {
-    jobject self = module.enabled ? Game::instance().local_player(env) : nullptr;
-    active = self != nullptr;
-
-    for(int idx = 0; idx < CheckCount; idx++) {
-        checks[idx] = module.setting(kChecks[idx])->bool_val;
+jint identity_of(JNIEnv* env, jobject entity) {
+    if(!identity_mid) {
+        jclass cls = env->FindClass("java/lang/System");
+        system_class = cls ? static_cast<jclass>(env->NewGlobalRef(cls)) : nullptr;
+        identity_mid = cls ? env->GetStaticMethodID(cls, "identityHashCode", "(Ljava/lang/Object;)I") : nullptr;
+        jni_util::clear(env);
+        jni_util::drop(env, {cls});
     }
 
-    if(active) {
-        refresh_tab(env);
-        scan(env, self);
-    }
+    jint identity = identity_mid ? env->CallStaticIntMethod(system_class, identity_mid, entity) : 0;
 
-    jni_util::drop(env, {self});
-}
+    return jni_util::clear(env) ? 0 : identity;
 }
 
-bool anti_bot::is_bot(JNIEnv* env, jobject entity) {
-    if(!active || !entity || player::kind_of(env, entity) != player::Kind::Player) {
+bool judge(JNIEnv* env, jobject entity) {
+    if(player::kind_of(env, entity) != player::Kind::Player) {
         return false;
     }
 
@@ -258,5 +264,52 @@ bool anti_bot::is_bot(JNIEnv* env, jobject entity) {
     std::string name = player::name(env, entity);
 
     return name_bot(name) || tracked_bot(name);
+}
+
+void forget_verdicts(JNIEnv* env) {
+    for(const auto& entry : verdicts) {
+        env->DeleteWeakGlobalRef(entry.second.entity);
+    }
+
+    verdicts.clear();
+}
+
+void update(JNIEnv* env, Module& module, bool) {
+    world_render::frame_start(env, forget_verdicts);
+    jobject self = module.enabled ? Game::instance().local_player(env) : nullptr;
+    active = self != nullptr;
+
+    for(int idx = 0; idx < CheckCount; idx++) {
+        checks[idx] = module.setting(kChecks[idx])->bool_val;
+    }
+
+    if(active) {
+        refresh_tab(env);
+        scan(env, self);
+    }
+
+    forget_verdicts(env);
+    jni_util::drop(env, {self});
+}
+}
+
+bool anti_bot::is_bot(JNIEnv* env, jobject entity) {
+    if(!active || !entity) {
+        return false;
+    }
+
+    jint identity = identity_of(env, entity);
+    auto range = verdicts.equal_range(identity);
+
+    for(auto it = range.first; it != range.second; it++) {
+        if(env->IsSameObject(it->second.entity, entity)) {
+            return it->second.bot;
+        }
+    }
+
+    bool bot = judge(env, entity);
+    verdicts.insert({identity, {env->NewWeakGlobalRef(entity), bot}});
+
+    return bot;
 }
 }

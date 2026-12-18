@@ -127,6 +127,7 @@ State state = State::Unknown;
 jvmtiEnv* patcher = nullptr;
 jclass renderer = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 jmethodID display_mid = nullptr;
 jmethodID text_mid = nullptr;
 std::string helper_name;
@@ -288,7 +289,7 @@ std::vector<unsigned char> prefix_hide(const unsigned char* data, size_t length,
         0xAC,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 1);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 }
 
 std::vector<unsigned char> patch_renderer(const unsigned char* data, size_t length) {
@@ -323,6 +324,7 @@ bool setup(JNIEnv* env, jobject self) {
     helper = class_patch::native_helper(env, renderer, helper_name, {
         {"hide", kHideSig, reinterpret_cast<void*>(native_hide)},
     });
+    gate = class_patch::has_gate(env, helper);
     self_gate = find_gate();
     bool ok = helper && class_patch::retransform(env, patcher, renderer);
     wraith_log << "[Wraith] Nametags: patched " << helper_name << "." << can_render << " gate=" << self_gate << " ok=" << ok << std::endl;
@@ -540,20 +542,6 @@ void draw_item(ImDrawList* draw_list, const Equip& equip, ImVec2 pos, float size
     draw_mask(draw_list, mask, pos, size, with_alpha(item_color(equip.info.id), fade));
 }
 
-void draw_plate(ImDrawList* draw_list, ImVec2 start, ImVec2 end, float rounding, float fade, ImU32 tint) {
-    float drop = std::max(1.0f, std::round(rounding * 0.16f));
-    ImVec2 shadow_start(start.x - 1.0f, start.y + drop);
-    ImVec2 shadow_end(end.x + 1.0f, end.y + drop + 1.0f);
-    draw_list->AddRectFilled(shadow_start, shadow_end, with_alpha(IM_COL32(0, 0, 0, 60), fade), rounding + 1.0f);
-    int first_vertex = draw_list->VtxBuffer.Size;
-    draw_list->AddRectFilled(start, end, with_alpha(theme::sidebar, fade * 0.94f), rounding);
-    ImVec2 fade_end(std::min(end.x, start.x + (end.y - start.y) * 2.6f), end.y);
-    ImGui::ShadeVertsLinearColorGradientKeepAlpha(draw_list, first_vertex, draw_list->VtxBuffer.Size, start, fade_end,
-        mix(theme::panel, tint, 0.14f), theme::sidebar);
-    draw_list->AddRect(start, end, with_alpha(theme::text, fade * 0.12f), rounding);
-    draw_list->AddLine(ImVec2(start.x + rounding, start.y + 0.5f), ImVec2(end.x - rounding, start.y + 0.5f), with_alpha(theme::text, fade * 0.12f));
-}
-
 void draw_durability(ImDrawList* draw_list, const player::StackInfo& info, ImVec2 slot_min, float slot, float sprite, float bar_y, float fade) {
     float pct = std::clamp(1.0f - static_cast<float>(info.damage) / info.max_damage, 0.0f, 1.0f);
     float margin = (slot - sprite) * 0.5f;
@@ -618,7 +606,8 @@ void draw_tag(ImDrawList* draw_list, ImFont* font, const Tag& tag, float focal) 
     float distance_width = std::ceil(font->CalcTextSizeA(numbers, FLT_MAX, 0.0f, distance.c_str()).x);
     float badge_width = heart + points_width + gap + badge_padding * 2.0f;
     float divider_space = std::round(size * 0.18f);
-    float width = padding + spacing * 2.0f + divider_space + name_width + distance_width + badge_width + gap;
+    float distance_shift = std::max(3.0f, std::round(size * 0.2f));
+    float width = padding + spacing * 2.0f + divider_space + distance_shift + name_width + distance_width + badge_width + gap;
     float height = size + gap * 3.0f;
     ImVec2 display = ImGui::GetIO().DisplaySize;
     float center = std::round(tag.x * display.x);
@@ -633,12 +622,12 @@ void draw_tag(ImDrawList* draw_list, ImFont* font, const Tag& tag, float focal) 
     float name_top = std::round(middle - size * cap_center);
     float number_top = std::round(middle - numbers * cap_center);
     float name_left = start.x + padding;
-    float distance_left = name_left + name_width + spacing + divider_space;
-    float divider = std::round((name_left + name_width + distance_left) * 0.5f);
+    float divider = std::round(name_left + name_width + (spacing + divider_space) * 0.5f);
+    float distance_left = name_left + name_width + spacing + divider_space + distance_shift;
     float divider_height = std::round(size * 0.29f);
     draw_list->AddLine(ImVec2(divider, middle - divider_height), ImVec2(divider, middle + divider_height), with_alpha(theme::text, fade * 0.23f));
     draw_spans(draw_list, font, size, ImVec2(name_left, name_top), spans, fade);
-    draw_list->AddText(font, numbers, ImVec2(distance_left, number_top), with_alpha(IM_COL32(203, 210, 227, 255), fade), distance.c_str());
+    draw_list->AddText(font, numbers, ImVec2(distance_left, number_top), with_alpha(distance_color(tag.dist), fade), distance.c_str());
 
     float health = tag.max_hp > 0.0f ? std::clamp(tag.hp / tag.max_hp, 0.0f, 1.0f) : 0.0f;
     float urgency = std::clamp((0.50f - health) * 2.0f, 0.0f, 1.0f);
@@ -685,8 +674,10 @@ void render(Module&) {
 }
 
 void update(JNIEnv* env, Module& module, bool) {
-    active = module.enabled && world_render::ready(env, collect) && ready(env);
-    overlay_live = active && world_render::overlay(env, draw_tags);
+    bool patched = ready(env);
+    active = module.enabled && patched && world_render::ready(env, collect);
+    class_patch::set_gate(env, helper, active);
+    overlay_live = active && world_render::overlay(env, draw_tags, true);
     scale = module.setting("Scale")->float_val;
     show_mobs = module.setting("Mobs")->bool_val;
     show_animals = module.setting("Animals")->bool_val;

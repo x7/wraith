@@ -65,6 +65,7 @@ State state = State::Unknown;
 jvmtiEnv* patcher = nullptr;
 jclass controller = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 std::string helper_name;
 std::string attack_name;
 std::string attack_sig;
@@ -271,7 +272,7 @@ std::vector<unsigned char> guard(const unsigned char* data, size_t length, const
         0xB1,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 1);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 }
 
 void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
@@ -304,6 +305,7 @@ void ready(JNIEnv* env, jobject self) {
         {"skip", kCheckSig, reinterpret_cast<void*>(native_skip)},
         {"swing", kCheckSig, reinterpret_cast<void*>(native_swing)},
     });
+    gate = class_patch::has_gate(env, helper);
     bool ok = helper && class_patch::retransform(env, patcher, controller);
     bool swing = ok && find_swing(env, self) && class_patch::retransform(env, patcher, swinger);
     state = ok ? State::Ready : State::Unavailable;
@@ -311,7 +313,7 @@ void ready(JNIEnv* env, jobject self) {
 }
 
 void update(JNIEnv* env, Module& module, bool) {
-    jobject self = module.enabled && state == State::Unknown ? Game::instance().local_player(env) : nullptr;
+    jobject self = state == State::Unknown ? Game::instance().local_player(env) : nullptr;
 
     if(self) {
         ready(env, self);
@@ -322,6 +324,7 @@ void update(JNIEnv* env, Module& module, bool) {
     chance = module.setting("Chance")->float_val;
     fake_swing = module.setting("Fake Swing")->bool_val;
     active = module.enabled && state == State::Ready;
+    class_patch::set_gate(env, helper, active);
     jni_util::drop(env, {self});
 }
 }

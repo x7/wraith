@@ -42,8 +42,13 @@ enum class FixState {
     Unavailable
 };
 
+const char* kFixSig = "()Z";
+
 jvmtiEnv* patcher = nullptr;
 jclass living = nullptr;
+jclass helper = nullptr;
+bool gate = false;
+std::string helper_name;
 jclass entity_class = nullptr;
 jmethodID look_mid = nullptr;
 jmethodID entity_look_mid = nullptr;
@@ -53,8 +58,7 @@ std::string entity_name;
 std::string look_name;
 std::string look_sig;
 FixState state = FixState::Unknown;
-bool patched = false;
-bool want_patch = false;
+bool active = false;
 bool has_last_look = false;
 double last_look[3] = {};
 int clean_turns = 0;
@@ -162,10 +166,13 @@ std::vector<unsigned char> patch_get_look(const unsigned char* data, size_t leng
     }
 
     class_patch::ClassWriter pool(info.pool_count);
+    uint16_t fix_ref = pool.method_ref(pool.class_ref(helper_name), "fix", kFixSig);
     uint16_t player_ref = pool.class_ref(player_name);
     uint16_t entity_ref = pool.class_ref(entity_name);
     uint16_t super_look = pool.method_ref(entity_ref, look_name, look_sig);
     std::vector<uint8_t> prefix = {
+        0xB8, static_cast<unsigned char>(fix_ref >> 8), static_cast<unsigned char>(fix_ref),
+        0x99, 0x00, 0x10,
         0x2A,
         0xC1, static_cast<unsigned char>(player_ref >> 8), static_cast<unsigned char>(player_ref),
         0x99, 0x00, 0x09,
@@ -175,12 +182,12 @@ std::vector<unsigned char> patch_get_look(const unsigned char* data, size_t leng
         0xB0,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 2);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 2);
 }
 
 void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
     jint length, const unsigned char* data, jint* new_length, unsigned char** new_data) {
-    if(!want_patch || !redefined || !env->IsSameObject(redefined, living)) {
+    if(!helper || !redefined || !env->IsSameObject(redefined, living)) {
         return;
     }
 
@@ -256,34 +263,43 @@ void check_turn(JNIEnv* env, jobject player) {
     }
 }
 
-void update(JNIEnv* env, Module& module, bool) {
-    jobject player = module.enabled ? Game::instance().local_player(env) : nullptr;
+jboolean JNICALL native_fix(JNIEnv*, jclass) {
+    return active ? JNI_TRUE : JNI_FALSE;
+}
 
-    if(player && state == FixState::Unknown) {
-        patcher = class_patch::create(env, on_class_file);
+void setup(JNIEnv* env, jobject player) {
+    patcher = class_patch::create(env, on_class_file);
 
-        if(patcher) {
-            find_living(env, player);
-        }
-
-        state = patcher && living ? FixState::Checking : FixState::Unavailable;
+    if(patcher) {
+        find_living(env, player);
     }
 
-    if(player && state == FixState::Checking) {
+    helper_name = living ? jni_util::class_name(patcher, living) + "$MouseDelayFix" : "";
+    helper = living ? class_patch::native_helper(env, living, helper_name, {
+        {"fix", kFixSig, reinterpret_cast<void*>(native_fix)},
+    }) : nullptr;
+    gate = class_patch::has_gate(env, helper);
+    bool ok = helper && class_patch::retransform(env, patcher, living);
+    helper = ok ? helper : nullptr;
+    state = ok ? FixState::Checking : FixState::Unavailable;
+    wraith_log << "[Wraith] Mouse Delay Fix: patched " << helper_name << "." << look_name << " ok=" << ok << std::endl;
+}
+
+void update(JNIEnv* env, Module& module, bool) {
+    bool wanted = module.enabled || state == FixState::Unknown;
+    jobject player = wanted ? Game::instance().local_player(env) : nullptr;
+
+    if(player && state == FixState::Unknown) {
+        setup(env, player);
+    }
+
+    if(module.enabled && player && state == FixState::Checking) {
         check_turn(env, player);
     }
 
     jni_util::drop(env, {player});
-    bool want = module.enabled && state == FixState::Needed;
-
-    if(want == patched) {
-        return;
-    }
-
-    want_patch = want;
-    bool ok = class_patch::retransform(env, patcher, living);
-    patched = ok && want;
-    state = ok ? state : FixState::Unavailable;
+    active = module.enabled && state == FixState::Needed;
+    class_patch::set_gate(env, helper, active);
 }
 }
 }

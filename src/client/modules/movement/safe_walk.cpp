@@ -174,10 +174,15 @@ bool edge_now(JNIEnv* env, jobject self, jobject world) {
 }
 
 void update(JNIEnv* env, Module& module, bool playing) {
-    jobject self = module.enabled && playing ? Game::instance().local_player(env) : nullptr;
-    jobject world = self ? player::world(env) : nullptr;
+    jobject self = (module.enabled || state == State::Unknown) && playing ? Game::instance().local_player(env) : nullptr;
+
+    if(self && state == State::Unknown) {
+        guard_ready(env, self);
+    }
+
+    jobject world = module.enabled && self ? player::world(env) : nullptr;
     Mode mode = static_cast<Mode>(module.setting("Mode")->mode_index);
-    bool wanted = self && looking_ok(env, module, self);
+    bool wanted = module.enabled && self && looking_ok(env, module, self);
     bool blatant = wanted && mode == Mode::Blatant && guard_ready(env, self);
     bool edge = wanted && edge_now(env, self, world);
     jni_util::drop(env, {world, self});

@@ -76,6 +76,7 @@ Gl gl;
 jvmtiEnv* patcher = nullptr;
 jclass manager = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 jmethodID render_call = nullptr;
 bool wrapped = false;
 Boxing boxing;
@@ -290,6 +291,7 @@ bool define_helper(JNIEnv* env) {
         {"visible", kVisibleSig, reinterpret_cast<void*>(native_visible)},
         {"render_wrapped", kWrappedSig, reinterpret_cast<void*>(native_wrapped)},
     });
+    gate = class_patch::has_gate(env, helper);
 
     return helper != nullptr;
 }
@@ -336,7 +338,7 @@ std::vector<unsigned char> patch_culler(const unsigned char* data, size_t length
         0xAC,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 1);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 }
 
 void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
@@ -387,13 +389,14 @@ bool ready(JNIEnv* env, jobject player) {
 }
 
 void update(JNIEnv* env, Module& module, bool) {
-    jobject player = module.enabled && state == State::Unknown ? Game::instance().local_player(env) : nullptr;
+    jobject player = state == State::Unknown ? Game::instance().local_player(env) : nullptr;
 
     if(player) {
         ready(env, player);
     }
 
     active = module.enabled && state == State::Ready;
+    class_patch::set_gate(env, helper, active);
     hold_instancing(env, active);
     show_mobs = module.setting("Mobs")->bool_val;
     show_animals = module.setting("Animals")->bool_val;

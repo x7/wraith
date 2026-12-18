@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,14 @@ struct Gl {
     void (*get_float)(unsigned, float*) = nullptr;
     void (*active_texture)(unsigned) = nullptr;
     void (*depth_mask)(unsigned char) = nullptr;
+    void (*depth_func)(unsigned) = nullptr;
+    void (*depth_range)(double, double) = nullptr;
+    void (*color_mask)(unsigned char, unsigned char, unsigned char, unsigned char) = nullptr;
+};
+
+enum class DepthPass {
+    Color,
+    Depth
 };
 
 struct Hook {
@@ -62,6 +71,12 @@ constexpr unsigned kModelview = 0x0BA6;
 constexpr unsigned kProjection = 0x0BA7;
 constexpr unsigned kViewport = 0x0BA2;
 constexpr unsigned kOffCaps[] = {0x0B50, 0x0B60, 0x0B44, 0x0BC0};
+constexpr unsigned kAlways = 0x0207;
+constexpr unsigned kLess = 0x0201;
+constexpr unsigned kDepthRange = 0x0B70;
+constexpr unsigned kDepthWritemask = 0x0B72;
+constexpr unsigned kDepthFunc = 0x0B74;
+constexpr unsigned kColorWritemask = 0x0C23;
 constexpr int kOriginWrites = 3;
 const char* kDrawSig = "(Ljava/lang/Object;F)V";
 const char* kForgeClient = "net/minecraftforge/client/MinecraftForgeClient";
@@ -91,6 +106,7 @@ bool clear_live = false;
 bool overlay_drawn = false;
 ClearFn real_clear = nullptr;
 std::vector<Overlay> overlays;
+std::vector<Overlay> top_overlays;
 std::vector<FrameStart> frame_starts;
 Gl gl;
 jvmtiEnv* patcher = nullptr;
@@ -105,13 +121,15 @@ std::string entity_check;
 std::vector<std::string> viewer_chain;
 std::vector<Draw> listeners;
 Snapshot snapshot;
+DepthPass depth_pass = DepthPass::Color;
 
 bool resolve_gl() {
     return load_gl("glPushAttrib", gl.push_attrib) && load_gl("glPopAttrib", gl.pop_attrib) && load_gl("glEnable", gl.enable) &&
            load_gl("glDisable", gl.disable) && load_gl("glBegin", gl.begin) && load_gl("glEnd", gl.end) && load_gl("glVertex3d", gl.vertex) &&
            load_gl("glColor4f", gl.color) && load_gl("glLineWidth", gl.line_width) && load_gl("glBlendFunc", gl.blend_func) &&
            load_gl("glGetIntegerv", gl.get_integer) && load_gl("glGetFloatv", gl.get_float) &&
-           load_gl("glActiveTexture", "glActiveTextureARB", gl.active_texture) && load_gl("glDepthMask", gl.depth_mask);
+           load_gl("glActiveTexture", "glActiveTextureARB", gl.active_texture) && load_gl("glDepthMask", gl.depth_mask) &&
+           load_gl("glDepthFunc", gl.depth_func) && load_gl("glDepthRange", gl.depth_range) && load_gl("glColorMask", gl.color_mask);
 }
 
 void begin(unsigned mode, bool through, float thickness) {
@@ -406,17 +424,17 @@ bool start(JNIEnv* env) {
     return state == State::Ready;
 }
 
-bool can_draw_overlay() {
-    return !overlays.empty() && ImGui::GetCurrentContext() && ImGui::GetIO().BackendRendererUserData && ImGui::GetIO().Fonts->IsBuilt();
+bool imgui_ready() {
+    return ImGui::GetCurrentContext() && ImGui::GetIO().BackendRendererUserData && ImGui::GetIO().Fonts->IsBuilt();
 }
 
-void draw_overlays() {
+void render_list(const std::vector<Overlay>& fns, const std::vector<DepthPass>& passes) {
     ImDrawList list(ImGui::GetDrawListSharedData());
     list._ResetForNewFrame();
     list.PushClipRectFullScreen();
     list.PushTextureID(ImGui::GetIO().Fonts->TexID);
 
-    for(Overlay fn : overlays) {
+    for(Overlay fn : fns) {
         fn(&list);
     }
 
@@ -434,7 +452,22 @@ void draw_overlays() {
     data.DisplaySize = ImGui::GetMainViewport()->Size;
     data.FramebufferScale = ImGui::GetIO().DisplayFramebufferScale;
     data.AddDrawList(&list);
-    ImGui_ImplOpenGL3_RenderDrawData(&data);
+
+    for(DepthPass pass : passes) {
+        depth_pass = pass;
+        ImGui_ImplOpenGL3_RenderDrawData(&data);
+    }
+}
+
+void apply_depth(const ImDrawList*, const ImDrawCmd* cmd) {
+    float depth = 0.0f;
+    std::memcpy(&depth, &cmd->UserCallbackData, sizeof(depth));
+    unsigned char color = depth_pass == DepthPass::Color ? 1 : 0;
+    gl.enable(kDepthTest);
+    gl.depth_func(color ? kAlways : kLess);
+    gl.depth_mask(color ? 0 : 1);
+    gl.color_mask(color, color, color, color);
+    gl.depth_range(depth, depth);
 }
 
 void hooked_clear(unsigned mask) {
@@ -446,9 +479,13 @@ void hooked_clear(unsigned mask) {
         fn(env);
     }
 
-    if(depth_only && !overlay_drawn && can_draw_overlay()) {
+    bool any = !overlays.empty() || !top_overlays.empty();
+
+    if(depth_only && !overlay_drawn && any && imgui_ready()) {
+        std::vector<Overlay> ordered = overlays;
+        ordered.insert(ordered.end(), top_overlays.begin(), top_overlays.end());
         overlay_drawn = true;
-        draw_overlays();
+        render_list(ordered, {DepthPass::Color});
     }
 
     real_clear(mask);
@@ -539,9 +576,11 @@ bool hook_clear(JNIEnv* env) {
 }
 }
 
-bool overlay(JNIEnv* env, Overlay fn) {
-    if(std::find(overlays.begin(), overlays.end(), fn) == overlays.end()) {
-        overlays.push_back(fn);
+bool overlay(JNIEnv* env, Overlay fn, bool on_top) {
+    std::vector<Overlay>& list = on_top ? top_overlays : overlays;
+
+    if(std::find(list.begin(), list.end(), fn) == list.end()) {
+        list.push_back(fn);
     }
 
     return hook_clear(env);
@@ -614,7 +653,7 @@ bool shown_bounds(JNIEnv* env, jobject entity, float partial, double min[3], dou
     return true;
 }
 
-bool project(const double point[3], float& x, float& y) {
+bool project(const double point[3], float& x, float& y, float* depth) {
     if(!snapshot.valid) {
         return false;
     }
@@ -646,6 +685,38 @@ bool project(const double point[3], float& x, float& y) {
 
     x = (clip[0] / clip[3] * 0.5f + 0.5f);
     y = 1.0f - (clip[1] / clip[3] * 0.5f + 0.5f);
+
+    if(depth) {
+        *depth = std::clamp(clip[2] / clip[3] * 0.5f + 0.5f, 0.0f, 1.0f);
+    }
+
+    return true;
+}
+
+void set_depth(ImDrawList* draw_list, float depth) {
+    void* data = nullptr;
+    std::memcpy(&data, &depth, sizeof(depth));
+    draw_list->AddCallback(apply_depth, data);
+}
+
+bool draw_in_world(Overlay fn) {
+    if(!imgui_ready()) {
+        return false;
+    }
+
+    int func = 0;
+    int mask = 0;
+    int colors[4] = {};
+    float range[2] = {};
+    gl.get_integer(kDepthFunc, &func);
+    gl.get_integer(kDepthWritemask, &mask);
+    gl.get_integer(kColorWritemask, colors);
+    gl.get_float(kDepthRange, range);
+    render_list({fn}, {DepthPass::Color, DepthPass::Depth});
+    gl.depth_func(static_cast<unsigned>(func));
+    gl.depth_mask(static_cast<unsigned char>(mask));
+    gl.color_mask(colors[0], colors[1], colors[2], colors[3]);
+    gl.depth_range(range[0], range[1]);
 
     return true;
 }

@@ -1,13 +1,40 @@
 #include "module.h"
 #include "rotation.h"
+#include "../jni/camera_split.h"
+#include "../jni/chunks.h"
 #include "../jni/game.h"
+#include "../jni/item_icons.h"
 #include "../jni/jni_util.h"
+#include "../jni/mouse_over_patch.h"
+#include "../jni/packet_hold.h"
+#include "../jni/player.h"
+#include "../jni/world_render.h"
 #include "model_yaw.h"
 
 #include <algorithm>
 #include <random>
 
 namespace wraith {
+namespace {
+bool warmed_up = false;
+
+void warm_up(JNIEnv* env, jobject player) {
+    warmed_up = true;
+    world_render::prepare(env);
+    chunks::ready(env);
+    camera_split::ready(env, player);
+    mouse_over_patch::apply(env);
+    packet_hold::ready(env);
+    player::mouse_step(env);
+
+    for(int slot = 0; !item_icons::learned() && slot < player::kHotbarSize; slot++) {
+        jobject stack = player::hotbar_stack(env, player, slot);
+        item_icons::learn(env, stack);
+        jni_util::drop(env, {stack});
+    }
+}
+}
+
 std::vector<Module (*)()>& module_creators() {
     static std::vector<Module (*)()> creators;
 
@@ -98,6 +125,11 @@ void ModuleManager::update(JNIEnv* env, bool in_game) {
     model_yaw::end_frame(env);
     jobject player = in_game ? game.local_player(env) : nullptr;
     bool playing = player != nullptr;
+
+    if(playing && !warmed_up) {
+        warm_up(env, player);
+    }
+
     jni_util::drop(env, {player});
 
     for(Module& module : modules) {

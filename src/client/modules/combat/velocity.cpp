@@ -312,6 +312,16 @@ void push_knockback(JNIEnv* env, Module& module, jobject player, float chance) {
 }
 
 void update(JNIEnv* env, Module& module, bool playing) {
+    if(state == State::Unknown) {
+        jobject self = Game::instance().local_player(env);
+
+        if(self) {
+            ready(env, self);
+        }
+
+        jni_util::drop(env, {self});
+    }
+
     jobject player = module.enabled ? Game::instance().local_player(env) : nullptr;
     bool jump_mode = player && static_cast<VelocityMode>(module.setting("Mode")->mode_index) == VelocityMode::JumpReset;
     bool sprint_ok = !module.setting("Only While Sprinting")->bool_val || (player && player::sprinting(env, player));

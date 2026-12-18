@@ -41,6 +41,7 @@ bool keep_sprint = false;
 Module* walk_module = nullptr;
 jvmtiEnv* patcher = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 jclass keybind_class = nullptr;
 std::string helper_name;
 std::string unpress_name;
@@ -130,7 +131,7 @@ std::vector<unsigned char> prefix_keep(const unsigned char* data, size_t length)
         0xB1,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 1);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 }
 
 void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
@@ -157,6 +158,7 @@ void setup_patch(JNIEnv* env) {
     helper = unpress_name.empty() ? nullptr : class_patch::native_helper(env, keybind_class, helper_name, {
         {"keep", kKeepSig, reinterpret_cast<void*>(native_keep)},
     });
+    gate = class_patch::has_gate(env, helper);
     bool ok = helper && class_patch::retransform(env, patcher, keybind_class);
     wraith_log << "[Wraith] Inventory Walk: keep keys=" << ok << std::endl;
 }
@@ -181,9 +183,11 @@ void update(JNIEnv* env, Module& module, bool) {
     Input& input = Input::instance();
     walk_module = &module;
 
-    if(module.enabled && !patch_tried) {
+    if(!patch_tried) {
         setup_patch(env);
     }
+
+    class_patch::set_gate(env, helper, module.enabled && module.setting("Sprint")->bool_val);
 
     jobject self = module.enabled ? Game::instance().local_player(env) : nullptr;
     jobject container = walkable(env, module, self);

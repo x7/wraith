@@ -285,6 +285,20 @@ void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, 
     }
 }
 
+void draw_plate(ImDrawList* draw_list, ImVec2 start, ImVec2 end, float rounding, float fade, ImU32 tint) {
+    float drop = std::max(1.0f, std::round(rounding * 0.16f));
+    ImVec2 shadow_start(start.x - 1.0f, start.y + drop);
+    ImVec2 shadow_end(end.x + 1.0f, end.y + drop + 1.0f);
+    draw_list->AddRectFilled(shadow_start, shadow_end, with_alpha(IM_COL32(0, 0, 0, 60), fade), rounding + 1.0f);
+    int first_vertex = draw_list->VtxBuffer.Size;
+    draw_list->AddRectFilled(start, end, with_alpha(theme::sidebar, fade * 0.94f), rounding);
+    ImVec2 fade_end(std::min(end.x, start.x + (end.y - start.y) * 2.6f), end.y);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(draw_list, first_vertex, draw_list->VtxBuffer.Size, start, fade_end,
+        mix(theme::panel, tint, 0.14f), theme::sidebar);
+    draw_list->AddRect(start, end, with_alpha(theme::text, fade * 0.12f), rounding);
+    draw_list->AddLine(ImVec2(start.x + rounding, start.y + 0.5f), ImVec2(end.x - rounding, start.y + 0.5f), with_alpha(theme::text, fade * 0.12f));
+}
+
 void draw_gear(ImDrawList* draw_list, ImVec2 center, ImU32 color) {
     const int teeth = 6;
     const float inner = 5.3f;

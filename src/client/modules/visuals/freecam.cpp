@@ -39,6 +39,7 @@ const char* const kBlocked[] = {"key.attack", "key.use", "key.pickItem", "key.dr
 
 jvmtiEnv* patcher = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 jclass keybind_class = nullptr;
 jclass user_class = nullptr;
 std::string helper_name;
@@ -305,7 +306,7 @@ std::vector<unsigned char> prefix_held(const std::vector<unsigned char>& bytes, 
         0x03,
         0xAC,
     };
-    std::vector<unsigned char> out = class_patch::insert_prefix(bytes.data(), bytes.size(), info, code_pos, pool, prefix, 1);
+    std::vector<unsigned char> out = class_patch::insert_prefix(bytes.data(), bytes.size(), info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 
     return out.empty() ? bytes : out;
 }
@@ -350,6 +351,7 @@ bool setup_patches(JNIEnv* env, jobject self) {
     helper = class_patch::native_helper(env, keybind_class, helper_name, {
         {"held", kHeldSig, reinterpret_cast<void*>(native_held)},
     });
+    gate = class_patch::has_gate(env, helper);
     bool keys = helper && class_patch::retransform(env, patcher, keybind_class);
     bool user = keys && user_class && class_patch::retransform(env, patcher, user_class);
     wraith_log << "[Wraith] Freecam: keys=" << keys << " checks=" << keybind_checks.size() << " user=" << user << std::endl;
@@ -480,6 +482,10 @@ void update(JNIEnv* env, Module& module, bool playing) {
     jobject self = Game::instance().local_player(env);
     bool same_body = live && env->IsSameObject(self, body);
 
+    if(self && !patch_tried) {
+        patched = setup_patches(env, self);
+    }
+
     if(live && (!module.enabled || !same_body)) {
         stop(env, self);
     }
@@ -488,6 +494,8 @@ void update(JNIEnv* env, Module& module, bool playing) {
         live = start(env, self);
         module.enabled = live;
     }
+
+    class_patch::set_gate(env, helper, live);
 
     if(!live) {
         jni_util::drop(env, {self});

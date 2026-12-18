@@ -36,6 +36,7 @@ State state = State::Unknown;
 jvmtiEnv* patcher = nullptr;
 jclass owner = nullptr;
 jclass helper = nullptr;
+bool gate = false;
 std::string helper_name;
 std::string finish_name;
 bool active = false;
@@ -109,7 +110,7 @@ std::vector<unsigned char> patch_finish(const unsigned char* data, size_t length
         0xB1,
     };
 
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, prefix, 1);
+    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
 }
 
 void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
@@ -133,19 +134,21 @@ void ready(JNIEnv* env, jobject player) {
     helper = class_patch::native_helper(env, owner, helper_name, {
         {"skip", kSkipSig, reinterpret_cast<void*>(native_skip)},
     });
+    gate = class_patch::has_gate(env, helper);
     bool ok = helper && class_patch::retransform(env, patcher, owner);
     state = ok ? State::Ready : State::Unavailable;
     wraith_log << "[Wraith] No Use Delay: patched " << helper_name << "." << finish_name << " ok=" << ok << std::endl;
 }
 
 void update(JNIEnv* env, Module& module, bool playing) {
-    jobject player = module.enabled && playing ? Game::instance().local_player(env) : nullptr;
+    jobject player = (module.enabled || state == State::Unknown) && playing ? Game::instance().local_player(env) : nullptr;
 
     if(player && state == State::Unknown) {
         ready(env, player);
     }
 
     active = module.enabled && state == State::Ready;
+    class_patch::set_gate(env, helper, active);
 
     if(active && player && player::use_count(env, player) <= 0) {
         player::clear_use(env, player);
