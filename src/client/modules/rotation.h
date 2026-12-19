@@ -15,7 +15,7 @@ struct Feel {
 };
 
 constexpr Feel kTurn = {40.0f, 360.0f};
-constexpr Feel kLock = {90.0f, 720.0f};
+constexpr Feel kLock = {130.0f, 1440.0f};
 constexpr Feel kReturn = {35.0f, 360.0f};
 constexpr Feel kPlace = {150.0f, 1800.0f};
 
@@ -28,7 +28,7 @@ void turn_by(JNIEnv* env, jobject self, const player::Rotations& rot, float yaw,
 void walk(JNIEnv* env, const double dir[2], float yaw);
 void stop_walk(JNIEnv* env);
 
-bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel);
+bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel, bool keep_move = true);
 void hold();
 void shift(float yaw, float pitch);
 bool active();

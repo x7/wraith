@@ -760,9 +760,26 @@ void Input::clear_presses(JNIEnv* env, jobject binding) {
 void Input::release_keybind(JNIEnv* env, const std::string& description) {
     jobject binding = keybind(description);
 
-    if(binding) {
-        set_keybind_down(env, binding, keybind_held(env, binding));
+    if(!binding) {
+        return;
     }
+
+    jobject screen = Game::instance().current_screen(env);
+    set_keybind_down(env, binding, !screen && held(env, description));
+    jni_util::drop(env, {screen});
+}
+
+void Input::hold_up(const std::string& description, bool on) {
+    if(on) {
+        held_up.insert(description);
+        return;
+    }
+
+    held_up.erase(description);
+}
+
+bool Input::is_held_up(const std::string& description) const {
+    return held_up.count(description) != 0;
 }
 
 bool Input::keybind_held(JNIEnv* env, jobject binding) {
@@ -783,7 +800,7 @@ bool Input::keybind_held(JNIEnv* env, jobject binding) {
 bool Input::held(JNIEnv* env, const std::string& description) {
     jobject binding = keybind(description);
 
-    return binding && keybind_held(env, binding);
+    return binding && !held_up.count(description) && keybind_held(env, binding);
 }
 
 bool Input::key_down(KeySym key) const {

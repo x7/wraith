@@ -30,6 +30,7 @@ struct Request {
     float h = 0.0f;
     float v = 0.0f;
     Feel feel = kLock;
+    bool keep = false;
 };
 
 constexpr float kFlip = 150.0f;
@@ -250,7 +251,7 @@ void follow_arm(float cam_yaw, float cam_pitch) {
 }
 
 void swap_in(JNIEnv* env) {
-    jobject self = !swap.on && active() ? Game::instance().local_player(env) : nullptr;
+    jobject self = !swap.on && active() && player::view_mode(env) == 0 ? Game::instance().local_player(env) : nullptr;
     const player::Rotations* rot = self && camera_split::tracking(env, self) ? player::rotations(env, self) : nullptr;
 
     if(!rot) {
@@ -321,7 +322,8 @@ Move closest_move(const Move& wanted, float cam, float real) {
 
 void press_move(JNIEnv* env, const Move& move) {
     Input& input = Input::instance();
-    bool downs[] = {move.forward > 0, move.forward < 0, move.strafe > 0, move.strafe < 0};
+    bool forward = move.forward > 0 && !input.is_held_up("key.forward");
+    bool downs[] = {forward, move.forward < 0, move.strafe > 0, move.strafe < 0};
 
     for(int idx = 0; idx < 4; idx++) {
         jobject key = input.keybind(kMoveKeys[idx]);
@@ -340,7 +342,7 @@ void release_moves(JNIEnv* env) {
 
 void move_fix(JNIEnv* env) {
     jobject screen = Game::instance().current_screen(env);
-    bool on = !screen && active() && std::fabs(wrap(sent_y - camera_split::yaw())) > kSettle;
+    bool on = !screen && active() && request.keep && std::fabs(wrap(sent_y - camera_split::yaw())) > kSettle;
     Move wanted = wanted_move(env);
     jni_util::drop(env, {screen});
 
@@ -519,7 +521,7 @@ void stop_walk(JNIEnv* env) {
     release_moves(env);
 }
 
-bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel) {
+bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel, bool keep_move) {
     if(!world_render::ready(env, frame) || !world_render::frame_start(env, swap_in)) {
         return false;
     }
@@ -528,7 +530,7 @@ bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, co
         return false;
     }
 
-    request = {true, false, yaw, std::clamp(pitch, -90.0f, 90.0f), h, v, feel};
+    request = {true, false, yaw, std::clamp(pitch, -90.0f, 90.0f), h, v, feel, keep_move};
     back_speed = std::max(h, 1.0f);
 
     return true;

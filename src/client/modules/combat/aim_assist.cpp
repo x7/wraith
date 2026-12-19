@@ -33,7 +33,11 @@ Module create() {
     Setting target = make_mode("Target", {"Health", "Hurt Time", "Distance", "Aim Angle"});
     target.visible_if = "Mode";
     target.visible_mode = 1;
+    Setting keep_move = make_toggle("Keep Move Direction", true);
+    keep_move.visible_if = "Aim";
+    keep_move.visible_mode = 1;
     module.settings.push_back(make_mode("Aim", {"Regular", "Silent"}));
+    module.settings.push_back(keep_move);
     module.settings.push_back(make_mode("Mode", {"Single", "Switch"}));
     module.settings.push_back(delay);
     module.settings.push_back(target);
@@ -61,6 +65,8 @@ struct Aim {
     float yaw_mid = 0.0f;
     float pitch_top = 0.0f;
     float pitch_bottom = 0.0f;
+    float yaw_point = 0.0f;
+    float pitch_point = 0.0f;
     float off = 0.0f;
     float dist = 0.0f;
     float hp = 0.0f;
@@ -114,13 +120,14 @@ constexpr double kEyeHeight = 1.62;
 constexpr double kSneakDrop = 0.08;
 constexpr double kEdge = 0.1;
 constexpr float kChest = 0.6f;
+constexpr double kBorder = 0.1;
+constexpr double kPullRange = 3.5;
 constexpr float kMaxStep = 0.05f;
 constexpr float kDrift = 3.0f;
 constexpr double kDegrees = 180.0 / 3.14159265358979323846;
 constexpr double kClose = 0.3;
 constexpr double kCentered = 0.1;
 constexpr float kFollowMax = 20.0f;
-constexpr float kMargin = 0.25f;
 constexpr auto kGrace = std::chrono::milliseconds(150);
 
 Module* owner = nullptr;
@@ -217,6 +224,20 @@ bool aim_at(JNIEnv* env, jobject entity, const Tuning& tuning, float partial, co
 
     aim.pitch_top = static_cast<float>(-std::atan2(max[1] - kEdge - eye[1], flat) * kDegrees);
     aim.pitch_bottom = static_cast<float>(-std::atan2(min[1] + kEdge - eye[1], flat) * kDegrees);
+    double nearest[3];
+
+    for(int k = 0; k < 3; k++) {
+        nearest[k] = std::clamp(eye[k], min[k] - kBorder, max[k] + kBorder);
+    }
+
+    double head[3] = {(min[0] + max[0]) / 2.0, min[1] + kEyeHeight, (min[2] + max[2]) / 2.0};
+    double pull = std::min(aim.dist / kPullRange, 1.0);
+    double point_x = head[0] + (nearest[0] - head[0]) * pull;
+    double point_y = nearest[1];
+    double point_z = head[2] + (nearest[2] - head[2]) * pull;
+    double point_flat = std::hypot(point_x - eye[0], point_z - eye[2]);
+    aim.yaw_point = flat < kCentered ? 0.0f : yaw_to(eye, point_x, point_z, yaw);
+    aim.pitch_point = static_cast<float>(-std::atan2(point_y - eye[1], point_flat) * kDegrees);
 
     return aim.off <= tuning.half_fov;
 }
@@ -364,12 +385,6 @@ float pitch_center(const Aim& aim) {
     return aim.pitch_bottom + (aim.pitch_top - aim.pitch_bottom) * kChest;
 }
 
-float inside(float value, float lo, float hi) {
-    float pad = std::min(kMargin * (hi - lo), (hi - lo) / 2.0f);
-
-    return std::clamp(value, lo + pad, hi - pad);
-}
-
 void follow(const Aim& aim, float cam_yaw, bool vertical) {
     float mid = cam_yaw + aim.yaw_mid;
     float center = pitch_center(aim);
@@ -383,32 +398,31 @@ void follow(const Aim& aim, float cam_yaw, bool vertical) {
     track = {true, switched_at, Clock::now(), mid, center};
 }
 
-void lock_on(JNIEnv* env, jobject self, const Aim& aim, float cam_yaw, float h, float v) {
+void lock_on(JNIEnv* env, Module& module, jobject self, const Aim& aim, float cam_yaw, float h, float v) {
     track.on = track.on && !aim.close;
 
     if(!aim.close) {
         follow(aim, cam_yaw, v > 0.0f);
     }
 
-    float real_pitch = rotation::real_pitch();
-    float diff = rotation::wrap(rotation::real_yaw() - cam_yaw);
-    float yaw = cam_yaw + inside(diff, aim.yaw_lo, aim.yaw_hi);
-    float pitch = aim.close ? real_pitch : inside(real_pitch, aim.pitch_top, aim.pitch_bottom);
-    rotation::aim(env, self, yaw, pitch, h, v, aim.close ? rotation::kReturn : rotation::kLock);
+    float yaw = cam_yaw + (aim.close ? aim.yaw_mid : aim.yaw_point);
+    float pitch = aim.pitch_point;
+    bool keep = module.setting("Keep Move Direction")->bool_val;
+    rotation::aim(env, self, yaw, pitch, h, v, rotation::kLock, keep);
 }
 
 bool waiting() {
     return track.on && Clock::now() - track.seen < kGrace;
 }
 
-void silent(JNIEnv* env, Module& module, jobject self, const player::Rotations& rot) {
+void silent(JNIEnv* env, Module& module, jobject self, const player::Rotations& rot, float partial) {
     float cam_yaw = rotation::active() ? rotation::camera_yaw() : env->GetFloatField(self, rot.fids[player::Yaw]);
     float h = module.setting("H Speed")->float_val * strength;
     float v = module.setting("V Speed")->float_val * strength;
     Aim aim;
 
-    if(armed && pick_target(env, module, self, 1.0f, cam_yaw, aim)) {
-        lock_on(env, self, aim, cam_yaw, h, v);
+    if(armed && pick_target(env, module, self, partial, cam_yaw, aim)) {
+        lock_on(env, module, self, aim, cam_yaw, h, v);
         return;
     }
 
@@ -475,7 +489,7 @@ void steer(JNIEnv* env, Module& module, jobject self, const player::Rotations& r
     AimMode mode = static_cast<AimMode>(module.setting("Aim")->mode_index);
 
     if(mode == AimMode::Silent) {
-        silent(env, module, self, rot);
+        silent(env, module, self, rot, partial);
         return;
     }
 
@@ -518,9 +532,10 @@ void update(JNIEnv* env, Module& module, bool playing) {
     owner = &module;
     bool held = module.enabled && playing && clicking(env);
     track_click(env, module, held);
-    jobject self = held ? Game::instance().local_player(env) : nullptr;
+    bool always = static_cast<AimMode>(module.setting("Aim")->mode_index) == AimMode::Silent;
+    jobject self = held || (always && module.enabled && playing) ? Game::instance().local_player(env) : nullptr;
     bool weapon = self && (!module.setting("Holding Weapon")->bool_val || weapons::holding(env, self));
-    armed = weapon && !mining && world_render::ready(env, draw);
+    armed = weapon && !(mining && held) && world_render::ready(env, draw);
     jni_util::drop(env, {self});
 }
 }

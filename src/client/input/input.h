@@ -2,6 +2,7 @@
 
 #include <jni.h>
 #include <map>
+#include <set>
 #include <string>
 
 #include "../platform/keys.h"
@@ -24,6 +25,8 @@ public:
     bool keybind_held(JNIEnv* env, jobject binding);
     bool held(JNIEnv* env, const std::string& description);
     void release_keybind(JNIEnv* env, const std::string& description);
+    void hold_up(const std::string& description, bool on);
+    bool is_held_up(const std::string& description) const;
     void clear_presses(JNIEnv* env, jobject binding);
 
     bool can_click_keybinds() const {
@@ -53,6 +56,7 @@ private:
     bool rshift_grabbed = false;
     bool esc_grabbed = false;
     bool game_focused = true;
+    std::set<std::string> held_up;
 
     bool mouse_left_held = false;
     bool mouse_right_held = false;

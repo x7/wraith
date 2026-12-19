@@ -1,5 +1,6 @@
 #include "module.h"
 #include "rotation.h"
+#include "../jni/attack.h"
 #include "../jni/camera_split.h"
 #include "../jni/chunks.h"
 #include "../jni/game.h"
@@ -25,6 +26,7 @@ void warm_up(JNIEnv* env, jobject player) {
     camera_split::ready(env, player);
     mouse_over_patch::apply(env);
     packet_hold::ready(env);
+    attack::ready(env, player);
     player::mouse_step(env);
 
     for(int slot = 0; !item_icons::learned() && slot < player::kHotbarSize; slot++) {

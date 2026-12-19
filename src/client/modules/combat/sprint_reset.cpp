@@ -1,13 +1,12 @@
 #include "../module.h"
 #include "../../input/input.h"
+#include "../../jni/attack.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
-#include <string>
 
 namespace wraith {
 namespace {
@@ -18,9 +17,9 @@ Module create() {
     module.name = "Sprint Reset";
     module.category = "Combat";
     module.description = "W-taps after each hit for full knockback";
-    Setting delay = make_slider("Delay", 0.0f, 0.0f, 250.0f, 5.0f);
+    Setting delay = make_slider("Delay", 275.0f, 0.0f, 500.0f, 5.0f);
     delay.suffix = "ms";
-    Setting duration = make_slider("Duration", 100.0f, 50.0f, 300.0f, 5.0f);
+    Setting duration = make_slider("Duration", 75.0f, 50.0f, 300.0f, 5.0f);
     duration.suffix = "ms";
     module.settings.push_back(delay);
     module.settings.push_back(duration);
@@ -41,37 +40,36 @@ enum class Phase {
     Resprint
 };
 
-constexpr auto kClickWindow = std::chrono::milliseconds(300);
 constexpr auto kResprintWindow = std::chrono::milliseconds(150);
 constexpr float kMinTapMs = 50.0f;
+constexpr float kMinDelayMs = 0.0f;
+constexpr auto kCooldown = std::chrono::milliseconds(500);
 constexpr float kDelaySpread = 0.25f;
 constexpr float kDurationSpread = 0.15f;
-constexpr int kFreshHurt = 7;
 
 Phase phase = Phase::Idle;
-Clock::time_point last_click;
+Clock::time_point attacked_at;
 Clock::time_point tap_start;
 Clock::time_point tap_end;
 Clock::time_point resprint_end;
-int prev_hurt = 0;
-bool sprint_at_click = false;
+bool active = false;
+bool sprint_hit = false;
 
-int target_hurt(JNIEnv* env) {
-    Game& game = Game::instance();
-    jobject mouse_over = game.mouse_over(env);
-    jobject target = game.hit_of(env, mouse_over) == Hit::Entity ? game.hit_entity(env, mouse_over) : nullptr;
-    int hurt = player::is_living(env, target) ? player::hurt_time(env, target) : 0;
-    jni_util::drop(env, {target, mouse_over});
+void on_attack(JNIEnv* env, jobject target) {
+    bool cooling = Clock::now() - attacked_at < kCooldown;
 
-    return hurt;
-}
+    if(!active || phase != Phase::Idle || cooling || !player::is_living(env, target)) {
+        return;
+    }
 
-bool landed_hit(JNIEnv* env, Clock::time_point now) {
-    int hurt = target_hurt(env);
-    bool rising = hurt > prev_hurt && hurt >= kFreshHurt;
-    prev_hurt = hurt;
+    jobject self = Game::instance().local_player(env);
 
-    return rising && now - last_click <= kClickWindow;
+    if(self && player::sprinting(env, self)) {
+        sprint_hit = true;
+        attacked_at = Clock::now();
+    }
+
+    jni_util::drop(env, {self});
 }
 
 void press(JNIEnv* env, const char* name, bool down) {
@@ -88,16 +86,16 @@ bool held(JNIEnv* env, const char* name) {
     return key && Input::instance().keybind_held(env, key);
 }
 
-void start_tap(Module& module, Clock::time_point now) {
+void start_tap(Module& module, Clock::time_point hit_at) {
     float delay = module.setting("Delay")->float_val;
     float duration = module.setting("Duration")->float_val;
 
     if(module.setting("Randomize")->bool_val) {
-        delay += std::fabs(random_gaussian(0.0f, delay * kDelaySpread));
+        delay = std::max(random_gaussian(delay, delay * kDelaySpread), kMinDelayMs);
         duration = std::max(random_gaussian(duration, duration * kDurationSpread), kMinTapMs);
     }
 
-    tap_start = now + std::chrono::milliseconds(static_cast<int>(delay));
+    tap_start = hit_at + std::chrono::milliseconds(static_cast<int>(delay));
     tap_end = tap_start + std::chrono::milliseconds(static_cast<int>(duration));
     phase = Phase::Waiting;
 }
@@ -116,9 +114,14 @@ void resprint(JNIEnv* env, jobject player, Clock::time_point now) {
     press(env, "key.sprint", true);
 }
 
+void let_forward_go(JNIEnv* env) {
+    Input::instance().hold_up("key.forward", false);
+    Input::instance().release_keybind(env, "key.forward");
+}
+
 void give_back_keys(JNIEnv* env) {
     if(phase == Phase::Tapping) {
-        Input::instance().release_keybind(env, "key.forward");
+        let_forward_go(env);
     }
 
     if(phase == Phase::Resprint) {
@@ -130,37 +133,41 @@ void give_back_keys(JNIEnv* env) {
 
 void tap(JNIEnv* env, Clock::time_point now) {
     if(now < tap_end) {
+        Input::instance().hold_up("key.forward", true);
         press(env, "key.forward", false);
 
         return;
     }
 
-    Input::instance().release_keybind(env, "key.forward");
+    let_forward_go(env);
     resprint_end = now + kResprintWindow;
     phase = Phase::Resprint;
 }
 
 void update(JNIEnv* env, Module& module, bool playing) {
     jobject player = module.enabled && playing ? Game::instance().local_player(env) : nullptr;
+    active = player && attack::ready(env, player);
+    attack::listen(on_attack);
+    attack::use(env, attack::kSprintReset, active);
 
-    if(!player) {
+    if(!active) {
+        sprint_hit = false;
         give_back_keys(env);
+        jni_util::drop(env, {player});
 
         return;
     }
 
-    Input& input = Input::instance();
     Clock::time_point now = Clock::now();
-    bool sprinting = player::sprinting(env, player);
-    sprint_at_click = input.raw_mouse_clicked(0) ? sprinting : sprint_at_click;
-    last_click = input.raw_mouse_down(0) ? now : last_click;
-    bool hit = landed_hit(env, now);
 
-    bool ready_to_tap = (sprinting || sprint_at_click) && held(env, "key.forward");
+    if(phase == Phase::Idle && sprint_hit && held(env, "key.forward")) {
+        start_tap(module, attacked_at);
+    }
 
-    if(phase == Phase::Idle && hit && ready_to_tap) {
-        sprint_at_click = false;
-        start_tap(module, now);
+    sprint_hit = false;
+
+    if(phase == Phase::Waiting && !held(env, "key.forward")) {
+        phase = Phase::Idle;
     }
 
     if(phase == Phase::Waiting && now >= tap_start) {

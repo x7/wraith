@@ -45,6 +45,7 @@ set(CLIENT_SOURCES
     jni/mc_mappings.cpp
     jni/item_icons.cpp
     jni/chunks.cpp
+    jni/attack.cpp
     jni/jni_util.cpp
     jni/packet_hold.cpp
     jni/camera_split.cpp
