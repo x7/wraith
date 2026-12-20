@@ -28,6 +28,7 @@ bool project(const double point[3], float& x, float& y, float* depth = nullptr);
 void set_depth(ImDrawList* draw_list, float depth);
 bool draw_in_world(Overlay fn);
 bool eye(double out[3]);
+bool modelview(float out[16]);
 float tan_half_fov();
 
 void begin_lines(bool through, float thickness);

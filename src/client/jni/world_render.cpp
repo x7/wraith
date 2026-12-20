@@ -113,6 +113,7 @@ jvmtiEnv* patcher = nullptr;
 jclass helper = nullptr;
 jclass forge_client = nullptr;
 jmethodID forge_pass = nullptr;
+bool visible_live = false;
 jfieldID pos_fid[3] = {};
 jfieldID prev_fid[3] = {};
 jfieldID last_fid[3] = {};
@@ -182,7 +183,7 @@ bool forge_later_pass(JNIEnv* env) {
 }
 
 void JNICALL native_draw_through(JNIEnv* env, jclass, jobject viewer, jfloat partial) {
-    if(forge_later_pass(env)) {
+    if(visible_live || forge_later_pass(env)) {
         return;
     }
 
@@ -190,6 +191,7 @@ void JNICALL native_draw_through(JNIEnv* env, jclass, jobject viewer, jfloat par
 }
 
 void JNICALL native_draw_visible(JNIEnv* env, jclass, jobject viewer, jfloat partial) {
+    run(env, viewer, partial, true);
     run(env, viewer, partial, false);
 }
 
@@ -402,6 +404,7 @@ bool setup(JNIEnv* env, jobject player) {
     learn_forge(env);
     bool ok = class_patch::retransform(env, patcher, hooks[0].cls);
     bool visible = hooks[1].cls && class_patch::retransform(env, patcher, hooks[1].cls);
+    visible_live = ok && visible;
     wraith_log << "[Wraith] World render: patched " << helper_name << " visible pass=" << visible << " forge=" << (forge_pass != nullptr) << " ok=" << ok << std::endl;
 
     return ok;
@@ -731,6 +734,16 @@ bool eye(double out[3]) {
     for(int k = 0; k < 3; k++) {
         out[k] = snapshot.cam[k] - (m[k * 4] * m[12] + m[k * 4 + 1] * m[13] + m[k * 4 + 2] * m[14]);
     }
+
+    return true;
+}
+
+bool modelview(float out[16]) {
+    if(!snapshot.valid) {
+        return false;
+    }
+
+    std::copy(snapshot.modelview, snapshot.modelview + 16, out);
 
     return true;
 }

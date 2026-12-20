@@ -123,6 +123,7 @@ set(CLIENT_SOURCES
     modules/visuals/notifications.cpp
     modules/visuals/player_esp.cpp
     modules/visuals/pointers.cpp
+    modules/visuals/tracers.cpp
     input/input.cpp
 )
 
