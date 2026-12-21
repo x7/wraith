@@ -245,7 +245,11 @@ jint identity_of(JNIEnv* env, jobject entity) {
 }
 
 bool judge(JNIEnv* env, jobject entity) {
-    if(player::kind_of(env, entity) != player::Kind::Player) {
+    jobject self = Game::instance().local_player(env);
+    bool own = self && env->IsSameObject(entity, self);
+    jni_util::drop(env, {self});
+
+    if(own || player::kind_of(env, entity) != player::Kind::Player) {
         return false;
     }
 

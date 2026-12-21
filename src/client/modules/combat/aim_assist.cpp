@@ -532,10 +532,9 @@ void update(JNIEnv* env, Module& module, bool playing) {
     owner = &module;
     bool held = module.enabled && playing && clicking(env);
     track_click(env, module, held);
-    bool always = static_cast<AimMode>(module.setting("Aim")->mode_index) == AimMode::Silent;
-    jobject self = held || (always && module.enabled && playing) ? Game::instance().local_player(env) : nullptr;
+    jobject self = held ? Game::instance().local_player(env) : nullptr;
     bool weapon = self && (!module.setting("Holding Weapon")->bool_val || weapons::holding(env, self));
-    armed = weapon && !(mining && held) && world_render::ready(env, draw);
+    armed = weapon && !mining && world_render::ready(env, draw);
     jni_util::drop(env, {self});
 }
 }

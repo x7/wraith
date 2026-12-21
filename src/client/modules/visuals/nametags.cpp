@@ -145,12 +145,14 @@ bool show_self = false;
 bool show_equipment = true;
 float scale = 1.0f;
 
-bool wanted(player::Kind kind) {
-    return player::kind_wanted(kind, show_mobs, show_animals);
+bool wanted(JNIEnv* env, jobject entity, player::Kind kind) {
+    bool hidden_mob = kind != player::Kind::Player && player::invisible(env, entity);
+
+    return player::kind_wanted(kind, show_mobs, show_animals) && !hidden_mob && !anti_bot::is_bot(env, entity);
 }
 
 jboolean JNICALL native_hide(JNIEnv* env, jclass, jobject entity) {
-    bool shown = active && wanted(player::kind_of(env, entity)) && !anti_bot::is_bot(env, entity);
+    bool shown = active && wanted(env, entity, player::kind_of(env, entity));
 
     return shown ? JNI_TRUE : JNI_FALSE;
 }
@@ -393,7 +395,7 @@ void add_tag(JNIEnv* env, jobject entity, const world_render::View& view) {
     Tag tag;
     tag.kind = player::kind_of(env, entity);
 
-    if(!wanted(tag.kind) || anti_bot::is_bot(env, entity) || !place_tag(env, entity, view, tag)) {
+    if(!wanted(env, entity, tag.kind) || !place_tag(env, entity, view, tag)) {
         return;
     }
 

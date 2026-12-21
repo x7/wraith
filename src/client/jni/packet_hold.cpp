@@ -56,7 +56,7 @@ unsigned holders[WayCount] = {};
 bool ping_fix = false;
 Watcher watcher = nullptr;
 jobjectArray no_listeners = nullptr;
-thread_local bool quiet = false;
+thread_local jobject replaying = nullptr;
 
 bool is_local(JNIEnv* env, jobject self) {
     jobject channel = env->GetObjectField(self, channel_fid);
@@ -64,6 +64,10 @@ bool is_local(JNIEnv* env, jobject self) {
     jni_util::drop(env, {channel});
 
     return local;
+}
+
+bool is_replay(JNIEnv* env, jobject packet) {
+    return replaying && env->IsSameObject(packet, replaying);
 }
 
 jboolean keep(JNIEnv* env, int way, jobject self, jobject first, jobject second, jobject packet) {
@@ -80,28 +84,49 @@ jboolean keep(JNIEnv* env, int way, jobject self, jobject first, jobject second,
 }
 
 jboolean JNICALL native_hold_out(JNIEnv* env, jclass, jobject self, jobject packet, jobject listeners) {
-    if(watcher && !quiet && watcher(env, self, packet)) {
+    if(is_replay(env, packet)) {
+        return JNI_FALSE;
+    }
+
+    if(watcher && watcher(env, self, packet)) {
         return JNI_TRUE;
     }
 
     return keep(env, Outbound, self, packet, listeners, packet);
 }
 
-void send_quiet(JNIEnv* env, jobject manager, jobject packet, jobject listeners) {
-    bool was = quiet;
-    quiet = true;
-    env->CallVoidMethod(manager, send_mid, packet, listeners);
+void replay_packet(JNIEnv* env, int way, jobject self, jobject first, jobject second) {
+    jobject previous = replaying;
+    replaying = way == Outbound ? first : second;
+    env->CallVoidMethod(self, way == Outbound ? send_mid : read_mid, first, second);
     jni_util::clear(env);
-    quiet = was;
+    replaying = previous;
 }
 
 jboolean JNICALL native_hold_in(JNIEnv* env, jclass, jobject self, jobject context, jobject packet) {
+    if(is_replay(env, packet)) {
+        return JNI_FALSE;
+    }
+
     return keep(env, Inbound, self, context, packet, packet);
 }
 
-void set_holder(unsigned owner, int way, bool on) {
+void add_holder(unsigned owner, int way) {
     std::lock_guard<std::mutex> guard(lock);
-    holders[way] = on ? holders[way] | owner : holders[way] & ~owner;
+    holders[way] |= owner;
+}
+
+bool remove_holder(unsigned owner, int way) {
+    std::lock_guard<std::mutex> guard(lock);
+    unsigned others = holders[way] & ~owner;
+
+    if(!others && !queues[way].empty()) {
+        return false;
+    }
+
+    holders[way] = others;
+
+    return true;
 }
 
 std::vector<Held> take(unsigned owner, int way, long min_age_ms) {
@@ -123,16 +148,9 @@ std::vector<Held> take(unsigned owner, int way, long min_age_ms) {
 }
 
 void let_through(JNIEnv* env, int way, const std::vector<Held>& taken, bool replay) {
-    jmethodID mid = way == Outbound ? send_mid : read_mid;
-
     for(const Held& held : taken) {
-        if(replay && way == Outbound) {
-            send_quiet(env, held.self, held.first, held.second);
-        }
-
-        if(replay && way == Inbound) {
-            env->CallVoidMethod(held.self, mid, held.first, held.second);
-            jni_util::clear(env);
+        if(replay) {
+            replay_packet(env, way, held.self, held.first, held.second);
         }
 
         jni_util::drop_global(env, {held.self, held.first, held.second});
@@ -348,14 +366,16 @@ void claim(JNIEnv* env, unsigned owner, int way, bool on, bool replay) {
 
     if(on) {
         class_patch::set_gate(env, helper, true);
+        add_holder(owner, way);
+
+        return;
     }
 
-    set_holder(owner, way, on);
-    class_patch::set_gate(env, helper, holders[Outbound] || holders[Inbound] || watcher);
-
-    if(!on) {
+    while(!remove_holder(owner, way)) {
         let_through(env, way, take(owner, way, 0), replay);
     }
+
+    class_patch::set_gate(env, helper, holders[Outbound] || holders[Inbound] || watcher);
 }
 
 void release_aged(JNIEnv* env, unsigned owner, int way, long min_age_ms) {
@@ -382,7 +402,7 @@ void dispatch(JNIEnv* env, jobject net, jobject packet) {
     }
 
     if(!keep(env, Outbound, net, packet, no_listeners, packet)) {
-        send_quiet(env, net, packet, no_listeners);
+        replay_packet(env, Outbound, net, packet, no_listeners);
     }
 }
 
