@@ -342,12 +342,13 @@ void draw_plate_of(ImDrawList* draw_list, ImFont* font, const Plate& plate, floa
         return;
     }
 
-    float size = std::max(11.0f, std::round(std::clamp(0.22f * focal / std::max(plate.dist, 1.0f), 14.0f, 36.0f) * scale));
-    float icon = std::round(size * 1.12f);
-    float gap = std::max(2.0f, std::round(size * 0.16f));
-    float padding = std::max(6.0f, std::round(size * 0.32f));
-    float height = icon + 2.0f * std::round(size * 0.27f);
-    float number_size = std::max(13.0f, std::round(size * 0.82f));
+    float size = std::clamp(0.28f * focal / std::max(plate.dist, 1.0f), 22.0f, 48.0f) * scale;
+    float step = size < 28.0f ? 8.0f : 16.0f;
+    float icon = std::max(16.0f, std::round(size / step) * step);
+    float gap = std::round(icon * 0.22f);
+    float padding = std::max(6.0f, std::round(icon * 0.28f));
+    float height = icon + 2.0f * std::round(icon * 0.22f);
+    float number_size = std::max(13.0f, std::round(icon * 0.62f));
     float blocks_width = plate.icons.size() * (icon + gap) - gap;
     float width = blocks_width + 2.0f * padding;
     std::string distance;
@@ -394,8 +395,7 @@ void draw_plate_of(ImDrawList* draw_list, ImFont* font, const Plate& plate, floa
     float block_left = start.x + padding;
 
     for(const auto& block : plate.icons) {
-        float center_offset = block.cube ? 0.54f : 0.5f;
-        ImVec2 pos(block_left, std::round(middle - icon * center_offset));
+        ImVec2 pos(block_left, std::round(middle - icon * 0.5f));
         block_left += icon + gap;
 
         if(block.valid) {

@@ -1,18 +1,14 @@
 #include "../module.h"
-#include "../../core/log.h"
 #include "../../jni/attack.h"
-#include "../../jni/class_patch.h"
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
+#include "../../jni/swing.h"
 #include "../../jni/world_render.h"
 #include "../utility/anti_bot.h"
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <string>
-#include <vector>
 
 namespace wraith {
 namespace {
@@ -58,7 +54,6 @@ constexpr double kCloseRange = 2.5;
 constexpr double kApproachAngle = 60.0;
 constexpr double kDegrees = 180.0 / 3.14159265358979323846;
 constexpr long kPendingMs = 50;
-const char* kCheckSig = "(Ljava/lang/Object;)Z";
 
 State state = State::Unknown;
 bool active = false;
@@ -67,14 +62,6 @@ long pause_ms = 600;
 float chance = 100.0f;
 Clock::time_point last_hit;
 jweak hurt_body = nullptr;
-jvmtiEnv* patcher = nullptr;
-jclass helper = nullptr;
-bool gate = false;
-std::string helper_name;
-jclass swinger = nullptr;
-jclass swing_super = nullptr;
-jmethodID super_swing = nullptr;
-std::string swing_name;
 bool fake_swing = true;
 bool pending = false;
 bool pending_skip = false;
@@ -197,126 +184,24 @@ bool skip_attack(JNIEnv* env, jobject target) {
     return skip;
 }
 
-jobject looked_at(JNIEnv* env, Hit& hit) {
-    Game& game = Game::instance();
-    jobject over = game.mouse_over(env);
-    hit = over ? game.hit_of(env, over) : Hit::Miss;
-    jobject entity = hit == Hit::Entity ? game.hit_entity(env, over) : nullptr;
-    jni_util::drop(env, {over});
-
-    return entity;
-}
-
-jboolean JNICALL native_swing(JNIEnv* env, jclass, jobject self) {
+swing::Choice check_swing(JNIEnv* env, jobject self) {
     if(!active) {
-        return JNI_FALSE;
+        return swing::Choice::Send;
     }
 
     Hit hit = Hit::Miss;
-    jobject target = looked_at(env, hit);
+    jobject target = Game::instance().looked_at(env, hit);
     bool skip = target ? decide(env, self, target) : hit == Hit::Miss;
     pending = target != nullptr;
     pending_skip = skip;
     pending_at = Clock::now();
     jni_util::drop(env, {target});
 
-    if(skip && fake_swing && super_swing) {
-        env->CallNonvirtualVoidMethod(self, swing_super, super_swing);
-        jni_util::clear(env);
+    if(!skip) {
+        return swing::Choice::Send;
     }
 
-    return skip ? JNI_TRUE : JNI_FALSE;
-}
-
-bool swing_shaped(const std::vector<class_patch::Instruction>& code, const std::string& name) {
-    bool supers = code.size() > 2 && code[0].op == 0x2A && code[1].op == 0xB7 && code[1].name == name && code[1].desc == "()V";
-    bool sends = std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
-        return ins.op == 0xB7 && ins.name == "<init>" && ins.desc == "()V" && ins.next == 0xB6;
-    });
-
-    return supers && sends;
-}
-
-bool adopt_swing(JNIEnv* env, jclass cls, const std::string& name, const class_patch::Instruction& parent) {
-    jclass super_class = jni_util::load_class(env, cls, parent.owner);
-    super_swing = jni_util::method_id(env, super_class, name.c_str(), "()V");
-    swing_super = super_swing ? static_cast<jclass>(env->NewGlobalRef(super_class)) : nullptr;
-    swinger = super_swing ? static_cast<jclass>(env->NewGlobalRef(cls)) : nullptr;
-    swing_name = name;
-    jni_util::drop(env, {super_class});
-
-    return swinger != nullptr;
-}
-
-bool learn_swing(JNIEnv* env, jclass cls) {
-    for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, cls)) {
-        bool shaped = method.sig == "()V" && !(method.mods & jni_util::kNoBody);
-        std::vector<class_patch::Instruction> code = shaped ? class_patch::live_code(patcher, cls, method.id) : std::vector<class_patch::Instruction>();
-
-        if(swing_shaped(code, method.name)) {
-            return adopt_swing(env, cls, method.name, code[1]);
-        }
-    }
-
-    return false;
-}
-
-bool find_swing(JNIEnv* env, jobject self) {
-    jclass cls = env->GetObjectClass(self);
-    bool found = false;
-    jni_util::walk_hierarchy(env, cls, [&](jclass current) {
-        found = learn_swing(env, current);
-
-        return found;
-    });
-    env->DeleteLocalRef(cls);
-
-    return found;
-}
-
-std::vector<unsigned char> guard_swing(const unsigned char* data, size_t length) {
-    class_patch::ClassInfo info;
-    size_t code_pos = class_patch::find_code(data, swing_name, "()V", info);
-
-    if(!code_pos) {
-        return {};
-    }
-
-    class_patch::ClassWriter pool(info.pool_count);
-    uint16_t check_ref = pool.method_ref(pool.class_ref(helper_name), "swing", kCheckSig);
-    std::vector<uint8_t> prefix = {
-        0x2A,
-        0xB8, static_cast<uint8_t>(check_ref >> 8), static_cast<uint8_t>(check_ref),
-        0x99, 0x00, 0x04,
-        0xB1,
-    };
-
-    return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 1);
-}
-
-void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobject loader, const char* name, jobject domain,
-    jint length, const unsigned char* data, jint* new_length, unsigned char** new_data) {
-    if(redefined && helper && swinger && env->IsSameObject(redefined, swinger)) {
-        class_patch::hand_back(jvmti, guard_swing(data, static_cast<size_t>(length)), new_length, new_data);
-    }
-}
-
-void patch_swing(JNIEnv* env, jobject self) {
-    patcher = class_patch::create(env, on_class_file);
-
-    if(!patcher || !find_swing(env, self)) {
-        wraith_log << "[Wraith] Hit Select: swing=0" << std::endl;
-
-        return;
-    }
-
-    helper_name = jni_util::class_name(patcher, swinger) + "$HitSelect";
-    helper = class_patch::native_helper(env, swinger, helper_name, {
-        {"swing", kCheckSig, reinterpret_cast<void*>(native_swing)},
-    });
-    gate = class_patch::has_gate(env, helper);
-    bool swing = helper && class_patch::retransform(env, patcher, swinger);
-    wraith_log << "[Wraith] Hit Select: patched " << helper_name << " swing=" << swing << std::endl;
+    return fake_swing ? swing::Choice::Fake : swing::Choice::Drop;
 }
 
 void update(JNIEnv* env, Module& module, bool playing) {
@@ -325,7 +210,8 @@ void update(JNIEnv* env, Module& module, bool playing) {
     if(self && state == State::Unknown) {
         state = attack::ready(env, self) ? State::Ready : State::Unavailable;
         attack::set_filter(skip_attack);
-        patch_swing(env, self);
+        swing::ready(env, self);
+        swing::add_check(check_swing, 0);
     }
 
     if(self) {
@@ -337,7 +223,7 @@ void update(JNIEnv* env, Module& module, bool playing) {
     chance = module.setting("Chance")->float_val;
     fake_swing = module.setting("Fake Swing")->bool_val;
     active = module.enabled && state == State::Ready;
-    class_patch::set_gate(env, helper, active);
+    swing::use(env, swing::kHitSelect, active);
     attack::use(env, attack::kHitSelect, active);
     jni_util::drop(env, {self});
 }

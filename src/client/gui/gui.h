@@ -8,47 +8,15 @@
 
 namespace wraith {
 namespace theme {
-constexpr ImU32 bg = IM_COL32(17, 18, 23, 252);
 constexpr ImU32 sidebar = IM_COL32(13, 14, 18, 252);
 constexpr ImU32 panel = IM_COL32(24, 25, 32, 255);
-constexpr ImU32 panel_hover = IM_COL32(29, 31, 40, 255);
-constexpr ImU32 sunken = IM_COL32(19, 20, 26, 255);
-constexpr ImU32 raised = IM_COL32(34, 36, 46, 255);
-constexpr ImU32 border = IM_COL32(40, 42, 54, 255);
 constexpr ImU32 border_hi = IM_COL32(62, 65, 82, 255);
-
 constexpr ImU32 accent = IM_COL32(99, 102, 241, 255);
-constexpr ImU32 accent_hover = IM_COL32(118, 121, 248, 255);
-constexpr ImU32 accent_soft = IM_COL32(99, 102, 241, 34);
-constexpr ImU32 accent_line = IM_COL32(99, 102, 241, 120);
 constexpr ImU32 accent_text = IM_COL32(165, 167, 255, 255);
-
 constexpr ImU32 text = IM_COL32(236, 237, 243, 255);
 constexpr ImU32 soft = IM_COL32(196, 198, 210, 255);
 constexpr ImU32 muted = IM_COL32(140, 143, 160, 255);
 constexpr ImU32 dim = IM_COL32(88, 91, 108, 255);
-constexpr ImU32 track = IM_COL32(46, 48, 61, 255);
-
-constexpr ImU32 green = IM_COL32(74, 222, 128, 255);
-constexpr ImU32 green_soft = IM_COL32(74, 222, 128, 30);
-constexpr ImU32 red = IM_COL32(248, 113, 113, 255);
-constexpr ImU32 red_fill = IM_COL32(220, 38, 38, 255);
-constexpr ImU32 red_soft = IM_COL32(248, 113, 113, 22);
-
-constexpr float win_w = 720.0f;
-constexpr float win_h = 480.0f;
-constexpr float sidebar_w = 172.0f;
-constexpr float header_h = 66.0f;
-constexpr float side_item_h = 34.0f;
-constexpr float card_h = 58.0f;
-constexpr float card_gap = 8.0f;
-constexpr float card_pad_x = 16.0f;
-constexpr float card_rounding = 9.0f;
-constexpr float content_pad = 16.0f;
-constexpr float toggle_w = 36.0f;
-constexpr float toggle_h = 20.0f;
-constexpr float frame_round = 7.0f;
-constexpr float window_round = 10.0f;
 }
 
 float frame_time();
@@ -75,6 +43,8 @@ void scale_vertices(ImDrawList* draw_list, int start, ImVec2 pivot, float scale)
 void put_text(ImDrawList* draw_list, ImFont* font, ImVec2 pos, ImU32 color, const char* text);
 void draw_shadow(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float rounding, float shadow_size, float opacity);
 void draw_plate(ImDrawList* draw_list, ImVec2 start, ImVec2 end, float rounding, float fade, ImU32 tint);
+void draw_switch(ImDrawList* draw_list, ImVec2 pos, float progress, float hover, float alpha);
+void draw_card_frame(ImDrawList* draw_list, ImVec2 min, ImVec2 max, float hover, float lit, float alpha);
 void draw_category_icon(ImDrawList* draw_list, const std::string& name, ImVec2 center, ImU32 color);
 
 struct PointerLook {
@@ -142,19 +112,19 @@ private:
     bool visible = false;
     bool unload_requested = false;
     bool clicked = false;
-    bool configs_tab = false;
-    int selected_category = 0;
+    bool right_clicked = false;
+    bool profiles_open = false;
     float open_alpha = 0.0f;
-    float open_scale = 0.95f;
-    float highlight_y = -1.0f;
+    float open_scale = 0.96f;
     float ui_scale = 1.0f;
-    float cards_scroll = 0.0f;
-    float profiles_scroll = 0.0f;
+    float page_scroll = 0.0f;
+    float page_anim = 1.0f;
+    float highlight = -1.0f;
+    int selected_category = 0;
 
     char search_text[64] = {};
     char new_profile_name[64] = {};
 
-    Setting* open_dropdown = nullptr;
     const Setting* active_slider = nullptr;
     int active_knob = 1;
 
@@ -173,10 +143,18 @@ private:
     ImFont* font_small = nullptr;
 
     void update_scale();
+    void update_binding();
     void smooth_scroll(float& target);
-    bool draw_side_item(ImDrawList* draw_list, const std::string& label, ImVec2 pos, bool active, int enabled_count);
-    void draw_module_card(Module* module, float width);
-    void draw_setting_row(Setting& setting, float label_x, float right_x, float y);
-    void draw_mode_dropdown(Setting& setting, ImVec2 button_min, ImVec2 button_max);
+    void open_page(int category, bool profiles);
+    void draw_sidebar(ImVec2 pos, float bottom);
+    bool draw_side_item(const std::string& label, ImVec2 pos, float width, bool active, const std::string& count);
+    void draw_header(ImVec2 pos, float right);
+    float draw_modules(ImVec2 pos, float width);
+    float draw_card(Module& module, ImVec2 pos, float width);
+    void draw_card_body(Module& module, ImVec2 pos, float width);
+    void draw_setting(Setting& setting, ImVec2 pos, float width);
+    void draw_modes(Setting& setting, ImVec2 pos, float width);
+    float draw_profiles(ImVec2 pos, float width);
+    void draw_profile(const std::string& profile, ImVec2 pos, float width);
 };
 }

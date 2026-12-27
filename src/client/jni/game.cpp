@@ -265,6 +265,15 @@ jobject Game::hit_entity(JNIEnv* env, jobject mouse_over) {
     return mouse_over && hit_entity_fid ? env->GetObjectField(mouse_over, hit_entity_fid) : nullptr;
 }
 
+jobject Game::looked_at(JNIEnv* env, Hit& hit) {
+    jobject over = mouse_over(env);
+    hit = over ? hit_of(env, over) : Hit::Miss;
+    jobject entity = hit == Hit::Entity ? hit_entity(env, over) : nullptr;
+    jni_util::drop(env, {over});
+
+    return entity;
+}
+
 void chat::queue(const std::string& message) {
     std::lock_guard<std::mutex> lock(chat_mutex);
     pending_chat.push_back(message);

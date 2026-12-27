@@ -135,6 +135,10 @@ void show(JNIEnv* env, float degrees, int hold_ms) {
     world_render::frame_start(env, apply);
 }
 
+jfieldID body_field(JNIEnv* env, jobject self) {
+    return ready(env, self) ? fids[0] : nullptr;
+}
+
 void end_frame(JNIEnv* env) {
     jobject self = applied ? Game::instance().local_player(env) : nullptr;
 

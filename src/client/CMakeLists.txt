@@ -46,6 +46,7 @@ set(CLIENT_SOURCES
     jni/item_icons.cpp
     jni/chunks.cpp
     jni/attack.cpp
+    jni/swing.cpp
     jni/jni_util.cpp
     jni/packet_hold.cpp
     jni/camera_split.cpp
@@ -73,6 +74,7 @@ set(CLIENT_SOURCES
     modules/combat/reach.cpp
     modules/combat/right_clicker.cpp
     modules/combat/sprint_reset.cpp
+    modules/combat/knockback_displacement.cpp
     modules/combat/velocity.cpp
     modules/combat/weapons.cpp
     modules/movement/edge.cpp

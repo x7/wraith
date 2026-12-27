@@ -23,6 +23,7 @@ public:
     jobject mouse_over(JNIEnv* env);
     Hit hit_of(JNIEnv* env, jobject mouse_over);
     jobject hit_entity(JNIEnv* env, jobject mouse_over);
+    jobject looked_at(JNIEnv* env, Hit& hit);
 
     bool is_ready() const {
         return ready;

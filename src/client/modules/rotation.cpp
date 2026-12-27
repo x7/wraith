@@ -6,6 +6,7 @@
 #include "../jni/game.h"
 #include "../jni/jni_util.h"
 #include "../jni/world_render.h"
+#include "model_yaw.h"
 
 #include <algorithm>
 #include <chrono>
@@ -35,6 +36,7 @@ struct Request {
 
 constexpr float kFlip = 150.0f;
 constexpr float kSettle = 0.1f;
+constexpr float kBackDone = 0.5f;
 constexpr float kMaxStep = 0.05f;
 constexpr double kDegrees = 180.0 / 3.14159265358979323846;
 constexpr float kArmRate = 20.0f;
@@ -52,6 +54,15 @@ Request request;
 Clock::time_point last_frame;
 bool fresh_start = false;
 bool fixing = false;
+float flicked = 0.0f;
+
+struct Pose {
+    float body = 0.0f;
+    float head = 0.0f;
+    float arm[2] = {};
+};
+
+Pose before_flick;
 
 struct Swap {
     bool on = false;
@@ -407,7 +418,7 @@ bool settle(float dt) {
     float pitch_gap = camera_split::pitch() - real_p;
     approach(yaw_gap, pitch_gap, back_speed, back_speed, dt, kReturn);
 
-    return std::fabs(yaw_gap) < kSettle && std::fabs(pitch_gap) < kSettle;
+    return std::fabs(yaw_gap) < kBackDone && std::fabs(pitch_gap) < kBackDone;
 }
 
 void send(JNIEnv* env, jobject self, const player::Rotations& rot) {
@@ -433,6 +444,11 @@ bool step(JNIEnv* env, jobject self, const player::Rotations& rot, float dt) {
     }
 
     if(request.held) {
+        return false;
+    }
+
+    if(flicked != 0.0f) {
+        send(env, self, rot);
         return false;
     }
 
@@ -467,6 +483,44 @@ void frame(JNIEnv* env, const world_render::View& view) {
     request.held = false;
     jni_util::drop(env, {self});
     move_fix(env);
+}
+
+float* arm_slot(int axis) {
+    return swap.on ? &swap.arm[axis] : nullptr;
+}
+
+void keep_pose(JNIEnv* env, jobject self) {
+    jfieldID body = model_yaw::body_field(env, self);
+    before_flick.body = body ? env->GetFloatField(self, body) : 0.0f;
+    before_flick.head = head_fid ? env->GetFloatField(self, head_fid) : 0.0f;
+
+    for(int axis = 0; axis < 2 && arms_ready(); axis++) {
+        float* slot = arm_slot(axis);
+        before_flick.arm[axis] = slot ? *slot : env->GetFloatField(self, arm_fids[axis]);
+    }
+}
+
+void put_pose(JNIEnv* env, jobject self) {
+    jfieldID body = model_yaw::body_field(env, self);
+
+    if(body) {
+        env->SetFloatField(self, body, before_flick.body);
+    }
+
+    if(head_fid) {
+        env->SetFloatField(self, head_fid, before_flick.head);
+    }
+
+    for(int axis = 0; axis < 2 && arms_ready(); axis++) {
+        float* slot = arm_slot(axis);
+
+        if(slot) {
+            *slot = before_flick.arm[axis];
+            continue;
+        }
+
+        env->SetFloatField(self, arm_fids[axis], before_flick.arm[axis]);
+    }
 }
 }
 
@@ -534,6 +588,36 @@ bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, co
     back_speed = std::max(h, 1.0f);
 
     return true;
+}
+
+bool flick(JNIEnv* env, jobject self, float yaw) {
+    const player::Rotations* rot = player::rotations(env, self);
+    bool hooked = rot && world_render::ready(env, frame) && world_render::frame_start(env, swap_in);
+
+    if(!hooked || (!active() && !start(env, self))) {
+        return false;
+    }
+
+    keep_pose(env, self);
+    flicked = yaw;
+    real_y = sent_y + yaw;
+    send(env, self, *rot);
+
+    return true;
+}
+
+void unflick(JNIEnv* env) {
+    jobject self = flicked != 0.0f ? Game::instance().local_player(env) : nullptr;
+    const player::Rotations* rot = self ? player::rotations(env, self) : nullptr;
+
+    if(rot) {
+        real_y -= flicked;
+        send(env, self, *rot);
+        put_pose(env, self);
+    }
+
+    flicked = 0.0f;
+    jni_util::drop(env, {self});
 }
 
 void hold() {

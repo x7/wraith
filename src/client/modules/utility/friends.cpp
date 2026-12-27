@@ -56,12 +56,11 @@ bool middle_pressed(JNIEnv* env) {
 }
 
 std::string target_name(JNIEnv* env) {
-    Game& game = Game::instance();
-    jobject over = game.mouse_over(env);
-    jobject entity = over && game.hit_of(env, over) == Hit::Entity ? game.hit_entity(env, over) : nullptr;
+    Hit hit = Hit::Miss;
+    jobject entity = Game::instance().looked_at(env, hit);
     bool is_player = entity && player::kind_of(env, entity) == player::Kind::Player;
     std::string name = is_player ? player::name(env, entity) : "";
-    jni_util::drop(env, {entity, over});
+    jni_util::drop(env, {entity});
 
     return name;
 }

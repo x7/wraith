@@ -426,7 +426,7 @@ void silent(JNIEnv* env, Module& module, jobject self, const player::Rotations& 
         return;
     }
 
-    if(waiting()) {
+    if(armed && waiting()) {
         rotation::hold();
         return;
     }

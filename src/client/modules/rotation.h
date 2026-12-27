@@ -16,7 +16,7 @@ struct Feel {
 
 constexpr Feel kTurn = {40.0f, 360.0f};
 constexpr Feel kLock = {130.0f, 1440.0f};
-constexpr Feel kReturn = {35.0f, 360.0f};
+constexpr Feel kReturn = {100.0f, 1080.0f};
 constexpr Feel kPlace = {150.0f, 1800.0f};
 
 float wrap(float angle);
@@ -29,6 +29,8 @@ void walk(JNIEnv* env, const double dir[2], float yaw);
 void stop_walk(JNIEnv* env);
 
 bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel, bool keep_move = true);
+bool flick(JNIEnv* env, jobject self, float yaw);
+void unflick(JNIEnv* env);
 void hold();
 void shift(float yaw, float pitch);
 bool active();

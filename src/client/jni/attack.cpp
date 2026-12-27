@@ -1,6 +1,7 @@
 #include "attack.h"
 #include "../core/log.h"
 #include "class_patch.h"
+#include "game.h"
 #include "jni_util.h"
 
 #include <algorithm>
@@ -28,10 +29,16 @@ std::string attack_sig;
 std::string attack_desc;
 unsigned users = 0;
 Filter filter = nullptr;
+Filter takeover = nullptr;
 std::vector<Listener> listeners;
+jmethodID attack_mid = nullptr;
+jfieldID controller_fid = nullptr;
+bool forced = false;
 
 jboolean JNICALL native_attack(JNIEnv* env, jclass, jobject target) {
-    bool skip = filter && filter(env, target);
+    bool skip = !forced && filter && filter(env, target);
+    bool taken = !forced && !skip && target && takeover && replays() && takeover(env, target);
+    skip = skip || taken;
 
     for(Listener listener : skip || !target ? std::vector<Listener>() : listeners) {
         listener(env, target);
@@ -65,6 +72,10 @@ bool find_attack(JNIEnv* env, jobject self) {
 
     controller = static_cast<jclass>(env->NewGlobalRef(found.cls));
     attack_name = found.name;
+    attack_mid = jni_util::method_id(env, controller, attack_name.c_str(), attack_sig.c_str());
+    jclass game_cls = env->GetObjectClass(Game::instance().minecraft());
+    controller_fid = jni_util::field_of_type(env, game_cls, "L" + jni_util::class_name(patcher, controller) + ";");
+    env->DeleteLocalRef(game_cls);
     env->DeleteLocalRef(found.cls);
 
     return true;
@@ -119,7 +130,7 @@ bool ready(JNIEnv* env, jobject player) {
     gate = class_patch::has_gate(env, helper);
     bool ok = helper && class_patch::retransform(env, patcher, controller);
     state = ok ? State::Ready : State::Unavailable;
-    wraith_log << "[Wraith] Attack hook: patched " << helper_name << "." << attack_name << " ok=" << ok << std::endl;
+    wraith_log << "[Wraith] Attack hook: patched " << helper_name << "." << attack_name << " ok=" << ok << " replay=" << (controller_fid != nullptr) << std::endl;
 
     return ok;
 }
@@ -131,6 +142,28 @@ void use(JNIEnv* env, unsigned owner, bool on) {
 
 void set_filter(Filter fn) {
     filter = fn;
+}
+
+void set_takeover(Filter fn) {
+    takeover = fn;
+}
+
+void perform(JNIEnv* env, jobject target) {
+    jobject self = replays() ? Game::instance().local_player(env) : nullptr;
+    jobject control = self ? env->GetObjectField(Game::instance().minecraft(), controller_fid) : nullptr;
+
+    if(control) {
+        forced = true;
+        env->CallVoidMethod(control, attack_mid, self, target);
+        forced = false;
+        jni_util::clear(env);
+    }
+
+    jni_util::drop(env, {self, control});
+}
+
+bool replays() {
+    return attack_mid && controller_fid;
 }
 
 void listen(Listener listener) {

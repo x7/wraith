@@ -1292,6 +1292,19 @@ void sync_reported(JNIEnv* env, jobject player) {
     env->SetFloatField(player, reported_fids[Pitch], env->GetFloatField(player, rotation_info.fids[Pitch]));
 }
 
+void stale_reported(JNIEnv* env, jobject player) {
+    if(!reported_resolved && rotations(env, player)) {
+        resolve_reported(env, player);
+    }
+
+    if(!reported_fids[Yaw]) {
+        return;
+    }
+
+    float yaw = env->GetFloatField(player, rotation_info.fids[Yaw]);
+    env->SetFloatField(player, reported_fids[Yaw], yaw - 180.0f);
+}
+
 bool view_angles(JNIEnv* env, jobject entity, float partial, float& yaw, float& pitch) {
     const Rotations* found = rotations(env, entity);
 

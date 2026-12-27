@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -33,12 +34,18 @@ Module create() {
 
 RegisterModule registration(create);
 
-constexpr float kRowHeight = 22.0f;
-constexpr float kPadding = 8.0f;
+constexpr float kRowHeight = 23.0f;
+constexpr float kPadding = 10.0f;
+constexpr float kDetailGap = 6.0f;
 constexpr float kBarWidth = 3.0f;
-constexpr ImU32 kBackground = IM_COL32(11, 12, 16, 255);
+constexpr float kRound = 7.0f;
+constexpr ImU32 kBackground = IM_COL32(17, 18, 24, 255);
+constexpr ImU32 kOutline = IM_COL32(58, 58, 84, 255);
+constexpr ImU32 kDetail = IM_COL32(160, 163, 184, 255);
 constexpr ImU32 kTopColor = IM_COL32(99, 102, 241, 255);
 constexpr ImU32 kBottomColor = IM_COL32(168, 85, 247, 255);
+constexpr ImU32 kTopName = IM_COL32(186, 189, 255, 255);
+constexpr ImU32 kBottomName = IM_COL32(222, 178, 255, 255);
 
 struct Row {
     Module* module;
@@ -99,19 +106,43 @@ void sort_rows(std::vector<Row>& rows, Sort sort) {
     });
 }
 
-ImDrawFlags corner_flags(const Layout& layout, bool first) {
-    if(first) {
-        return layout.left ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersLeft;
-    }
+ImVec2 step_toward(ImVec2 from, ImVec2 to, float radius) {
+    ImVec2 delta(to.x - from.x, to.y - from.y);
+    float distance = std::sqrt(delta.x * delta.x + delta.y * delta.y);
+    float amount = distance > 0.0f ? std::min(radius, distance * 0.5f) / distance : 0.0f;
 
-    if(layout.bottom) {
-        return layout.left ? ImDrawFlags_RoundCornersTopRight : ImDrawFlags_RoundCornersTopLeft;
-    }
-
-    return layout.left ? ImDrawFlags_RoundCornersBottomRight : ImDrawFlags_RoundCornersBottomLeft;
+    return ImVec2(from.x + delta.x * amount, from.y + delta.y * amount);
 }
 
-std::vector<Row> collect_rows(Module& module_list, ImFont* font, ImFont* small_font) {
+void draw_background(ImDrawList* draw_list, const std::vector<ImVec2>& outline, float background) {
+    size_t last = outline.size() - 1;
+    draw_list->PathLineTo(outline[0]);
+    draw_list->PathLineTo(outline[1]);
+
+    for(size_t i = 2; i < last; i++) {
+        draw_list->PathLineTo(step_toward(outline[i], outline[i - 1], kRound));
+        draw_list->PathBezierQuadraticCurveTo(outline[i], step_toward(outline[i], outline[i + 1], kRound), 8);
+    }
+
+    draw_list->PathLineTo(outline[last]);
+
+    ImVector<ImVec2> edge = draw_list->_Path;
+    ImDrawListFlags flags = draw_list->Flags;
+    float wall = outline[0].x;
+    draw_list->PathClear();
+    draw_list->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+
+    for(int i = 1; i < edge.Size; i++) {
+        ImVec2 from = edge[i - 1];
+        ImVec2 to = edge[i];
+        draw_list->AddQuadFilled(ImVec2(wall, from.y), from, to, ImVec2(wall, to.y), with_alpha(kBackground, background));
+    }
+
+    draw_list->Flags = flags;
+    draw_list->AddPolyline(edge.Data, edge.Size, with_alpha(kOutline, background), 0, 1.0f);
+}
+
+std::vector<Row> collect_rows(Module& module_list, const Layout& layout, ImFont* font, ImFont* small_font) {
     bool show_detail = module_list.setting("Show Detail")->bool_val;
     float speed = std::min(12.0f * frame_time(), 1.0f);
     std::vector<Row> rows;
@@ -127,10 +158,10 @@ std::vector<Row> collect_rows(Module& module_list, ImFont* font, ImFont* small_f
         }
 
         std::string detail = show_detail ? detail_of(module) : "";
-        float width = text_width(font, module.name) + kPadding * 2.0f;
+        float width = text_width(font, module.name) + kPadding * 2.0f + (layout.bar ? kBarWidth : 0.0f);
 
         if(!detail.empty()) {
-            width += 6.0f + text_width(small_font, detail);
+            width += kDetailGap + text_width(small_font, detail);
         }
 
         rows.push_back({&module, detail, width, shown});
@@ -139,35 +170,28 @@ std::vector<Row> collect_rows(Module& module_list, ImFont* font, ImFont* small_f
     return rows;
 }
 
-void draw_row(ImDrawList* draw_list, const Row& row, const Layout& layout, size_t idx, size_t count, float x, float y) {
-    ImFont* font = Gui::instance().main_font();
+void draw_row(ImDrawList* draw_list, const Row& row, const Layout& layout, float top, float bottom, ImVec2 min, ImVec2 max) {
+    ImFont* font = Gui::instance().bold_font();
     ImFont* small_font = Gui::instance().small_font();
-    float top = static_cast<float>(idx) / count;
-    float bottom = static_cast<float>(idx + 1) / count;
-    ImU32 top_color = with_alpha(mix(kTopColor, kBottomColor, top), row.shown);
-    ImU32 bottom_color = with_alpha(mix(kTopColor, kBottomColor, bottom), row.shown);
-    ImVec2 min(x, y);
-    ImVec2 max(x + row.width, y + kRowHeight);
+    ImU32 top_color = mix(kTopColor, kBottomColor, top);
+    ImU32 bottom_color = mix(kTopColor, kBottomColor, bottom);
     float bar_x = layout.left ? min.x : max.x - kBarWidth;
-
-    draw_list->AddRectFilled(min, max, with_alpha(kBackground, row.shown * layout.background), 5.0f, corner_flags(layout, idx == 0));
-
-    if(layout.bar) {
-        draw_list->AddRectFilledMultiColor(ImVec2(bar_x, y), ImVec2(bar_x + kBarWidth, max.y), top_color, top_color, bottom_color, bottom_color);
-    }
-
-    ImU32 name_color = with_alpha(mix(IM_COL32(176, 179, 255, 255), IM_COL32(220, 172, 255, 255), top), row.shown);
-    float name_width = text_width(font, row.module->name);
-    draw_list->AddText(font, font->FontSize, ImVec2(x + kPadding, y + (kRowHeight - font->FontSize) * 0.5f), name_color, row.module->name.c_str());
+    float text_x = (layout.left ? max.x - row.width : min.x) + kPadding + (layout.bar && layout.left ? kBarWidth : 0.0f);
+    float middle = (min.y + max.y) * 0.5f;
+    put_text(draw_list, font, ImVec2(text_x, middle - font->FontSize * 0.5f - 0.5f), with_alpha(mix(kTopName, kBottomName, top), row.shown), row.module->name.c_str());
 
     if(!row.detail.empty()) {
-        ImVec2 detail_pos(x + kPadding + name_width + 6.0f, y + (kRowHeight - small_font->FontSize) * 0.5f + 0.5f);
-        draw_list->AddText(small_font, small_font->FontSize, detail_pos, with_alpha(IM_COL32(126, 129, 150, 255), row.shown), row.detail.c_str());
+        float detail_x = text_x + text_width(font, row.module->name) + kDetailGap;
+        put_text(draw_list, small_font, ImVec2(detail_x, middle - small_font->FontSize * 0.5f), with_alpha(kDetail, row.shown), row.detail.c_str());
+    }
+
+    if(layout.bar) {
+        draw_list->AddRectFilledMultiColor(ImVec2(bar_x, min.y), ImVec2(bar_x + kBarWidth, max.y), top_color, top_color, bottom_color, bottom_color);
     }
 }
 
 void render(Module& module_list) {
-    ImFont* font = Gui::instance().main_font();
+    ImFont* font = Gui::instance().bold_font();
     ImFont* small_font = Gui::instance().small_font();
 
     if(!font || !small_font) {
@@ -182,23 +206,39 @@ void render(Module& module_list) {
     layout.bar = module_list.setting("Accent Bar")->bool_val;
     float scale = module_list.setting("Scale")->float_val / 100.0f;
 
-    std::vector<Row> rows = collect_rows(module_list, font, small_font);
+    std::vector<Row> rows = collect_rows(module_list, layout, font, small_font);
     sort_rows(rows, static_cast<Sort>(module_list.setting("Sort")->mode_index));
+
+    if(rows.empty()) {
+        return;
+    }
 
     ImDrawList* draw_list = ImGui::GetForegroundDrawList();
     ImVec2 display = ImGui::GetIO().DisplaySize;
     ImVec2 pivot(layout.left ? 0.0f : display.x, layout.bottom ? display.y : 0.0f);
     int start = draw_list->VtxBuffer.Size;
+    std::vector<ImVec2> outline = {pivot};
     float y = pivot.y;
 
-    for(size_t i = 0; i < rows.size(); i++) {
-        Row& row = rows[i];
+    for(const Row& row : rows) {
         float eased = ease_out(row.shown);
-        float hidden = (1.0f - eased) * (row.width + 6.0f);
-        float x = layout.left ? -hidden : display.x - row.width + hidden;
-        float row_y = layout.bottom ? y - kRowHeight : y;
-        draw_row(draw_list, row, layout, i, rows.size(), x, row_y);
+        float x = pivot.x + (layout.left ? row.width : -row.width) * eased;
+        outline.push_back(ImVec2(x, y));
         y += (layout.bottom ? -kRowHeight : kRowHeight) * eased;
+        outline.push_back(ImVec2(x, y));
+    }
+
+    outline.push_back(ImVec2(pivot.x, y));
+    draw_background(draw_list, outline, layout.background);
+    float height = std::fabs(y - pivot.y);
+
+    for(size_t i = 0; i < rows.size(); i++) {
+        ImVec2 outer = outline[i * 2 + 1];
+        ImVec2 next = outline[i * 2 + 2];
+        ImVec2 min(std::min(outer.x, pivot.x), std::min(outer.y, next.y));
+        ImVec2 max(std::max(outer.x, pivot.x), std::max(outer.y, next.y));
+        float list_top = layout.bottom ? y : pivot.y;
+        draw_row(draw_list, rows[i], layout, (min.y - list_top) / height, (max.y - list_top) / height, min, max);
     }
 
     scale_vertices(draw_list, start, pivot, scale);

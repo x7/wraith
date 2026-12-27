@@ -52,6 +52,7 @@ jobject world(JNIEnv* env);
 int item_id(JNIEnv* env, jobject item);
 const Rotations* rotations(JNIEnv* env, jobject entity);
 void sync_reported(JNIEnv* env, jobject player);
+void stale_reported(JNIEnv* env, jobject player);
 bool view_angles(JNIEnv* env, jobject entity, float partial, float& yaw, float& pitch);
 jobject settings(JNIEnv* env);
 float mouse_step(JNIEnv* env);

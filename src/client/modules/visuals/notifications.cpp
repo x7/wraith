@@ -2,6 +2,7 @@
 #include "../../gui/gui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 #include <vector>
 
@@ -22,13 +23,15 @@ Module create() {
 
 RegisterModule registration(create);
 
-constexpr float kToastLifetime = 2.5f;
-constexpr float kToastEnterTime = 0.30f;
-constexpr float kToastExitTime = 0.50f;
-constexpr float kToastWidth = 184.0f;
-constexpr float kToastHeight = 48.0f;
-constexpr float kToastGap = 6.0f;
+constexpr float kToastLifetime = 2.4f;
+constexpr float kToastEnterTime = 0.32f;
+constexpr float kToastExitTime = 0.40f;
+constexpr float kToastFlipDelay = 0.22f;
+constexpr float kToastWidth = 212.0f;
+constexpr float kToastHeight = 54.0f;
+constexpr float kToastGap = 8.0f;
 constexpr float kToastMargin = 16.0f;
+constexpr float kTextLeft = 18.0f;
 constexpr size_t kMaxToasts = 5;
 
 struct Toast {
@@ -46,6 +49,18 @@ std::unordered_map<std::string, bool> last_state;
 bool greeted = false;
 
 void push(Toast toast) {
+    auto shown = std::find_if(toasts.begin(), toasts.end(), [&](const Toast& other) {
+        return other.name == toast.name && other.age < kToastLifetime - kToastExitTime;
+    });
+
+    if(shown != toasts.end()) {
+        shown->on = toast.on;
+        shown->detail = toast.detail;
+        shown->age = std::min(shown->age, kToastEnterTime);
+
+        return;
+    }
+
     toast.state_anim = toast.on ? 0.0f : 1.0f;
 
     if(toasts.size() >= kMaxToasts) {
@@ -105,26 +120,28 @@ void render(Module& notifications) {
         previous_bottom = toast.y + slot;
         slot_y += slot;
 
-        bool settled = toast.age > 0.18f;
-        toast.state_anim = animate(toast.state_anim, toast.on == settled ? 1.0f : 0.0f, 14.0f);
+        bool flipped_over = toast.age > kToastFlipDelay;
+        toast.state_anim = animate(toast.state_anim, toast.on == flipped_over ? 1.0f : 0.0f, 16.0f);
 
-        float pull_progress = std::clamp(exit / 0.7f, 0.0f, 1.0f);
-        float pull = 1.8f * pull_progress * pull_progress * pull_progress - 0.8f * pull_progress * pull_progress;
-        float offscreen = kToastWidth + kToastMargin + 12.0f;
-        float alpha = std::min(ease_out(toast.age / (kToastEnterTime * 0.6f)), 1.0f - smooth((exit - 0.3f) / 0.4f));
         float state = toast.state_anim;
-        float remaining = std::clamp(1.0f - toast.age / (kToastLifetime - kToastExitTime), 0.0f, 1.0f);
-        ImVec2 min(kToastMargin - offscreen * (1.0f - ease_out(toast.age / kToastEnterTime)) - offscreen * pull, toast.y);
+        float enter = ease_out(toast.age / kToastEnterTime);
+        float alpha = enter * (1.0f - smooth(exit / 0.7f));
+        float hidden = (1.0f - enter + exit * exit) * (kToastWidth + kToastMargin);
+        ImVec2 min(std::round(kToastMargin - hidden), std::round(toast.y));
         ImVec2 max(min.x + kToastWidth, min.y + kToastHeight);
-        std::string name = fit_text(font_bold, toast.name, kToastWidth - 42.0f - 14.0f);
+        ImU32 accent = with_alpha(mix(theme::muted, theme::accent_text, state), alpha);
+        bool is_module = !toast.category.empty();
+        float name_width = kToastWidth - kTextLeft - (is_module ? 60.0f : 14.0f);
+        std::string name = fit_text(font_bold, toast.name, name_width);
 
-        draw_shadow(foreground, min, max, 8.0f, 8.0f, 0.35f * alpha);
-        foreground->AddRectFilled(min, max, with_alpha(IM_COL32(15, 16, 20, 238), alpha), 8.0f);
-        foreground->AddRect(min, max, with_alpha(IM_COL32(255, 255, 255, 14), alpha), 8.0f, 0, 1.0f);
-        draw_category_icon(foreground, toast.category, ImVec2(min.x + 22.0f, min.y + kToastHeight * 0.5f), with_alpha(mix(theme::dim, theme::accent_text, state), alpha));
-        put_text(foreground, font_bold, ImVec2(min.x + 42.0f, min.y + 8.0f), with_alpha(theme::text, alpha), name.c_str());
-        put_text(foreground, font_small, ImVec2(min.x + 42.0f, min.y + 27.0f), with_alpha(mix(theme::muted, theme::accent_text, state), alpha), toast.detail.c_str());
-        foreground->AddRectFilled(ImVec2(min.x + 8.0f, max.y - 2.0f), ImVec2(min.x + 8.0f + (kToastWidth - 16.0f) * remaining, max.y - 0.5f), with_alpha(mix(theme::dim, theme::accent, state), alpha));
+        draw_shadow(foreground, min, max, 11.0f, 10.0f, 0.30f * alpha);
+        draw_card_frame(foreground, min, max, 0.0f, state, alpha);
+        put_text(foreground, font_bold, ImVec2(min.x + kTextLeft, min.y + 10.0f), with_alpha(mix(theme::soft, theme::text, state), alpha), name.c_str());
+        put_text(foreground, font_small, ImVec2(min.x + kTextLeft, min.y + 30.0f), accent, toast.detail.c_str());
+
+        if(is_module) {
+            draw_switch(foreground, ImVec2(max.x - 50.0f, min.y + kToastHeight * 0.5f - 10.0f), state, 0.0f, alpha);
+        }
     }
 }
 }

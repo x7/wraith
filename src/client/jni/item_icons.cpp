@@ -6,6 +6,7 @@
 #include "jni_util.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -40,10 +41,11 @@ const ImU32 kPotionColors[16] = {
     IM_COL32(67, 10, 9, 255), IM_COL32(46, 82, 153, 255), IM_COL32(127, 131, 146, 255), IM_COL32(56, 93, 198, 255),
 };
 const Face kCube[3] = {
-    {{-0.42f, -0.20f, 0.0f, 0.04f, 0.0f, 0.52f, -0.42f, 0.28f}, 158},
-    {{0.0f, 0.04f, 0.42f, -0.20f, 0.42f, 0.28f, 0.0f, 0.52f}, 204},
-    {{0.0f, -0.44f, 0.42f, -0.20f, 0.0f, 0.04f, -0.42f, -0.20f}, 255},
+    {{-0.5f, -0.25f, 0.0f, 0.0f, 0.0f, 0.5f, -0.5f, 0.25f}, 158},
+    {{0.0f, 0.0f, 0.5f, -0.25f, 0.5f, 0.25f, 0.0f, 0.5f}, 204},
+    {{0.0f, -0.5f, 0.5f, -0.25f, 0.0f, 0.0f, -0.5f, -0.25f}, 255},
 };
+constexpr float kTextureInset = 0.004f;
 
 bool icons_resolved = false;
 jmethodID icon_mid = nullptr;
@@ -417,15 +419,18 @@ ImTextureID texture_of(jint gl) {
 }
 
 void draw_cube(ImDrawList* draw_list, const Icon& icon, ImVec2 pos, float size, float fade) {
-    ImVec2 center(pos.x + size * 0.5f, pos.y + size * 0.5f);
-    float span = size * 1.05f;
-    ImVec2 uv[4] = {{icon.uv[0], icon.uv[2]}, {icon.uv[1], icon.uv[2]}, {icon.uv[1], icon.uv[3]}, {icon.uv[0], icon.uv[3]}};
+    ImVec2 center(std::round(pos.x + size * 0.5f), std::round(pos.y + size * 0.5f));
+    float inset_u = (icon.uv[1] - icon.uv[0]) * kTextureInset;
+    float inset_v = (icon.uv[3] - icon.uv[2]) * kTextureInset;
+    ImVec2 low(icon.uv[0] + inset_u, icon.uv[2] + inset_v);
+    ImVec2 high(icon.uv[1] - inset_u, icon.uv[3] - inset_v);
+    ImVec2 uv[4] = {low, {high.x, low.y}, high, {low.x, high.y}};
 
     for(const Face& face : kCube) {
         ImVec2 pts[4];
 
         for(int i = 0; i < 4; i++) {
-            pts[i] = ImVec2(center.x + face.pts[i * 2] * span, center.y + face.pts[i * 2 + 1] * span);
+            pts[i] = ImVec2(center.x + face.pts[i * 2] * size, center.y + face.pts[i * 2 + 1] * size);
         }
 
         ImU32 shade = with_alpha(IM_COL32(face.shade, face.shade, face.shade, 255), fade);

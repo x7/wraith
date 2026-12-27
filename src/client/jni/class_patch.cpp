@@ -90,6 +90,10 @@ uint16_t entry_u2(const unsigned char* pool, const ClassInfo& info, uint16_t ind
 double pool_number(const unsigned char* pool, const ClassInfo& info, uint16_t index) {
     size_t pos = info.offsets[index];
 
+    if(pool[pos] == 3) {
+        return static_cast<int32_t>(read_u4(pool, pos + 1));
+    }
+
     if(pool[pos] == 4) {
         uint32_t raw = read_u4(pool, pos + 1);
         float single = 0.0f;
@@ -381,6 +385,14 @@ std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info
         size_t next = pc + instruction_length(code, pc);
         ins.next = next < length ? code[next] : 0;
         prev = ins.op;
+
+        if(ins.op == 0x10) {
+            ins.number = static_cast<int8_t>(code[pc + 1]);
+        }
+
+        if(ins.op == 0x11) {
+            ins.number = static_cast<int16_t>(read_u2(code, pc + 1));
+        }
 
         if(ins.op == 0x14) {
             ins.number = pool_number(pool, info, read_u2(code, pc + 1));
