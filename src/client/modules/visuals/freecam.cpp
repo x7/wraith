@@ -337,11 +337,11 @@ void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobje
 }
 
 bool setup_patches(JNIEnv* env, jobject self) {
-    patch_tried = true;
-    patcher = class_patch::create(env, on_class_file);
     jobject attack = Input::instance().keybind("key.attack");
+    patch_tried = attack != nullptr;
+    patcher = attack ? class_patch::create(env, on_class_file) : nullptr;
 
-    if(!patcher || !attack) {
+    if(!patcher) {
         return false;
     }
 
@@ -384,10 +384,6 @@ bool usable(JNIEnv* env, jobject self) {
 
     if(!input_fid) {
         learn_input(env, self);
-    }
-
-    if(!patch_tried) {
-        patched = setup_patches(env, self);
     }
 
     bool placed = world_render::prepare(env) && world_render::position(env, self, 1.0f, cam_pos);
@@ -490,7 +486,7 @@ void update(JNIEnv* env, Module& module, bool playing) {
         stop(env, self);
     }
 
-    if(module.enabled && self && !live) {
+    if(module.enabled && self && patch_tried && !live) {
         live = start(env, self);
         module.enabled = live;
     }

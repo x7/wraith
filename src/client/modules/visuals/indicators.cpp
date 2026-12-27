@@ -85,11 +85,13 @@ using Clock = std::chrono::steady_clock;
 
 struct Warning {
     jweak entity;
-    Clock::time_point last_threat;
+    Clock::time_point last_seen;
     float bearing;
     float angle;
     float dist;
     float alpha;
+    bool own;
+    bool threat;
     const Projectile* projectile;
     item_icons::Icon icon;
 };
@@ -107,10 +109,11 @@ struct Options {
 constexpr double kDegrees = 180.0 / 3.14159265358979323846;
 constexpr double kBodyHeight = 0.9;
 constexpr double kMinSpeed = 0.05;
+constexpr double kMaxSpeed = 10.0;
 constexpr int kLookAheadTicks = 60;
 constexpr double kSteadyDistance = 1.5;
+constexpr double kOwnDistance = 2.5;
 constexpr float kTurnSpeed = 18.0f;
-constexpr float kHoldSeconds = 0.3f;
 constexpr float kFadeInSeconds = 0.08f;
 constexpr float kFadeOutSeconds = 0.2f;
 constexpr float kRadians = 3.14159265f / 180.0f;
@@ -201,18 +204,20 @@ double heading_to(const Point& motion, const Point& from, const Point& target) {
 }
 
 bool incoming(Point pos, Point motion, const Projectile& projectile, const Point& body) {
-    if(heading_to(motion, pos, body) <= 0.0) {
+    Point level = {body[0], pos[1], body[2]};
+
+    if(heading_to(motion, pos, body) <= 0.0 && heading_to(motion, pos, level) <= 0.0) {
         return false;
     }
 
     double limit = options.warn_distance * options.warn_distance;
 
     for(int tick = 0; tick < kLookAheadTicks; tick++) {
-        double step = motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2];
-        double along = heading_to(motion, pos, body);
+        double step = motion[0] * motion[0] + motion[2] * motion[2];
+        double along = motion[0] * (body[0] - pos[0]) + motion[2] * (body[2] - pos[2]);
         double t = std::clamp(along / std::max(step, 1e-9), 0.0, 1.0);
         double dx = pos[0] + motion[0] * t - body[0];
-        double dy = pos[1] + motion[1] * t - body[1];
+        double dy = std::min(pos[1] + std::max(motion[1], 0.0) - body[1], 0.0);
         double dz = pos[2] + motion[2] * t - body[2];
 
         if(dx * dx + dy * dy + dz * dz <= limit) {
@@ -249,29 +254,28 @@ void track(JNIEnv* env, jobject entity, const Point& feet, float partial, float 
     double dz = shown[2] - body[2];
     double flat_dist = std::sqrt(dx * dx + dz * dz);
     double dist = std::sqrt(flat_dist * flat_dist + dy * dy);
-    double speed = std::sqrt(motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2]);
+    double speed = std::hypot(motion[0], motion[1], motion[2]);
 
-    if(dist > options.range || speed < kMinSpeed || heading_to(motion, shown, body) <= 0.0) {
+    if(speed < kMinSpeed || speed > kMaxSpeed) {
         return;
     }
 
-    bool threat = incoming(pos, motion, *projectile, body);
     float bearing = static_cast<float>(std::atan2(dz, dx) * kDegrees - 90.0);
     auto warning = std::find_if(warnings.begin(), warnings.end(), [&](const Warning& entry) {
         return env->IsSameObject(entry.entity, entity);
     });
 
     if(warning == warnings.end()) {
-        if(threat) {
-            item_icons::Icon icon = options.show_icon ? item_icons::named(env, projectile->icon_names) : item_icons::Icon{};
-            warnings.push_back({env->NewWeakGlobalRef(entity), last_collect, bearing, 0.0f, static_cast<float>(dist), 0.0f, projectile, icon});
-        }
-
-        return;
+        bool own = std::hypot(prev[0] - body[0], prev[1] - body[1], prev[2] - body[2]) < kOwnDistance;
+        item_icons::Icon icon = options.show_icon ? item_icons::named(env, projectile->icon_names) : item_icons::Icon{};
+        warnings.push_back({env->NewWeakGlobalRef(entity), last_collect, bearing, 0.0f, 0.0f, 0.0f, own, false, projectile, icon});
+        warning = warnings.end() - 1;
     }
 
+    warning->last_seen = last_collect;
     warning->dist = static_cast<float>(dist);
-    warning->last_threat = threat ? last_collect : warning->last_threat;
+    warning->own = warning->own && dist < kOwnDistance;
+    warning->threat = warning->threat || (!warning->own && dist <= options.range && incoming(pos, motion, *projectile, body));
 
     if(flat_dist > kSteadyDistance) {
         warning->bearing += std::remainder(bearing - warning->bearing, 360.0f) * (1.0f - std::exp(-kTurnSpeed * frame_seconds));
@@ -321,14 +325,14 @@ void collect(JNIEnv* env, const world_render::View& view) {
     jni_util::drop(env, {all, world, self});
 
     for(Warning& warning : warnings) {
-        bool held = std::chrono::duration<float>(now - warning.last_threat).count() < kHoldSeconds;
-        float step = held ? frame_seconds / kFadeInSeconds : -frame_seconds / kFadeOutSeconds;
+        bool visible = warning.threat && warning.last_seen == now && warning.dist <= options.range;
+        float step = visible ? frame_seconds / kFadeInSeconds : -frame_seconds / kFadeOutSeconds;
         warning.alpha = std::clamp(warning.alpha + step, 0.0f, 1.0f);
         warning.angle = warning.bearing - yaw;
     }
 
     warnings.erase(std::remove_if(warnings.begin(), warnings.end(), [&](const Warning& warning) {
-        bool gone = warning.alpha <= 0.0f && warning.last_threat != now;
+        bool gone = warning.alpha <= 0.0f && warning.last_seen != now;
 
         if(gone) {
             env->DeleteWeakGlobalRef(warning.entity);
@@ -438,6 +442,10 @@ void draw_warnings(ImDrawList* draw_list) {
     });
 
     for(const Warning& warning : warnings) {
+        if(warning.alpha <= 0.0f) {
+            continue;
+        }
+
         int first_vertex = draw_list->VtxBuffer.Size;
         draw_warning(draw_list, warning);
 

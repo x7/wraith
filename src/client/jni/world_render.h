@@ -21,6 +21,7 @@ bool prepare(JNIEnv* env);
 bool overlay(JNIEnv* env, Overlay fn, bool on_top = false);
 bool frame_start(JNIEnv* env, FrameStart fn);
 bool hud_covered(JNIEnv* env);
+void refresh_terrain(JNIEnv* env);
 bool position(JNIEnv* env, jobject entity, float partial, double out[3]);
 void place(JNIEnv* env, jobject entity, const double pos[3]);
 bool shown_bounds(JNIEnv* env, jobject entity, float partial, double min[3], double max[3]);

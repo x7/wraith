@@ -142,7 +142,7 @@ int check_at(const std::vector<class_patch::Instruction>& code, size_t i, const 
         return Using;
     }
 
-    if(sig == "()V" && !on_player && code[i].next == 0x99 && writes_delay_after(code, i)) {
+    if(sig == "()V" && !on_player && class_patch::consumer_of(code, i) == 0x99 && writes_delay_after(code, i)) {
         return Hitting;
     }
 

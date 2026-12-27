@@ -114,6 +114,8 @@ jclass helper = nullptr;
 jclass forge_client = nullptr;
 jmethodID forge_pass = nullptr;
 bool visible_live = false;
+jmethodID terrain_mid = nullptr;
+jfieldID renderer_fid = nullptr;
 jfieldID pos_fid[3] = {};
 jfieldID prev_fid[3] = {};
 jfieldID last_fid[3] = {};
@@ -122,6 +124,9 @@ std::string entity_check;
 std::vector<std::string> viewer_chain;
 std::vector<Draw> listeners;
 Snapshot snapshot;
+jobject held_viewer = nullptr;
+float held_partial = 0.0f;
+bool particles_drawn = false;
 DepthPass depth_pass = DepthPass::Color;
 
 bool resolve_gl() {
@@ -182,17 +187,49 @@ bool forge_later_pass(JNIEnv* env) {
     return forge_pass && env->CallStaticIntMethod(forge_client, forge_pass) > 0;
 }
 
+void draw_passes(JNIEnv* env, jobject viewer, jfloat partial) {
+    run(env, viewer, partial, true);
+    run(env, viewer, partial, false);
+}
+
 void JNICALL native_draw_through(JNIEnv* env, jclass, jobject viewer, jfloat partial) {
-    if(visible_live || forge_later_pass(env)) {
+    if(forge_later_pass(env)) {
         return;
     }
 
-    run(env, viewer, partial, true);
+    if(!visible_live) {
+        run(env, viewer, partial, true);
+        return;
+    }
+
+    jni_util::drop_global(env, {held_viewer});
+    held_viewer = env->NewGlobalRef(viewer);
+    held_partial = partial;
 }
 
 void JNICALL native_draw_visible(JNIEnv* env, jclass, jobject viewer, jfloat partial) {
-    run(env, viewer, partial, true);
-    run(env, viewer, partial, false);
+    particles_drawn = true;
+    draw_passes(env, viewer, partial);
+}
+
+void finish_world() {
+    float projection[16] = {};
+    gl.get_float(kProjection, projection);
+    bool perspective = projection[11] != 0.0f;
+
+    if(!perspective) {
+        return;
+    }
+
+    JNIEnv* env = Game::instance().env();
+
+    if(!particles_drawn) {
+        draw_passes(env, held_viewer, held_partial);
+    }
+
+    particles_drawn = false;
+    jni_util::drop_global(env, {held_viewer});
+    held_viewer = nullptr;
 }
 
 Hook hooks[] = {
@@ -338,6 +375,24 @@ void learn_forge(JNIEnv* env) {
     jni_util::drop(env, {cls});
 }
 
+bool marks_terrain(const std::vector<class_patch::Instruction>& code) {
+    return code.size() == 4 && code[0].op == 0x2A && code[1].op == 0x04 && code[2].op == 0xB5 && code[2].desc == "Z";
+}
+
+void learn_terrain(JNIEnv* env) {
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, hooks[0].cls)) {
+        bool shaped = method.sig == "()V" && !(method.mods & jni_util::kNoBody);
+
+        if(shaped && marks_terrain(class_patch::live_code(patcher, hooks[0].cls, method.id))) {
+            terrain_mid = method.id;
+        }
+    }
+
+    jclass game_class = env->GetObjectClass(Game::instance().minecraft());
+    renderer_fid = jni_util::field_of_type(env, game_class, "L" + jni_util::class_name(patcher, hooks[0].cls) + ";");
+    env->DeleteLocalRef(game_class);
+}
+
 bool define_helper(JNIEnv* env) {
     helper_name = jni_util::class_name(patcher, hooks[0].cls) + "$WorldRender";
     helper = class_patch::native_helper(env, hooks[0].cls, helper_name, {
@@ -382,6 +437,8 @@ void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobje
     }
 }
 
+bool hook_clear(JNIEnv* env);
+
 bool setup(JNIEnv* env, jobject player) {
     patcher = class_patch::create(env, on_class_file);
 
@@ -402,9 +459,11 @@ bool setup(JNIEnv* env, jobject player) {
     }
 
     learn_forge(env);
+    learn_terrain(env);
     bool ok = class_patch::retransform(env, patcher, hooks[0].cls);
     bool visible = hooks[1].cls && class_patch::retransform(env, patcher, hooks[1].cls);
     visible_live = ok && visible;
+    hook_clear(env);
     wraith_log << "[Wraith] World render: patched " << helper_name << " visible pass=" << visible << " forge=" << (forge_pass != nullptr) << " ok=" << ok << std::endl;
 
     return ok;
@@ -480,6 +539,10 @@ void hooked_clear(unsigned mask) {
 
     for(FrameStart fn : env ? frame_starts : std::vector<FrameStart>()) {
         fn(env);
+    }
+
+    if(depth_only && held_viewer) {
+        finish_world();
     }
 
     bool any = !overlays.empty() || !top_overlays.empty();
@@ -603,6 +666,17 @@ bool hud_covered(JNIEnv* env) {
     jni_util::drop(env, {screen});
 
     return covered;
+}
+
+void refresh_terrain(JNIEnv* env) {
+    jobject renderer = terrain_mid && renderer_fid ? env->GetObjectField(Game::instance().minecraft(), renderer_fid) : nullptr;
+
+    if(renderer) {
+        env->CallVoidMethod(renderer, terrain_mid);
+        jni_util::clear(env);
+    }
+
+    jni_util::drop(env, {renderer});
 }
 
 bool ready(JNIEnv* env, Draw draw) {

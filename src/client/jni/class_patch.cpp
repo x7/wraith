@@ -8,6 +8,8 @@
 namespace wraith::class_patch {
 namespace {
 const char* kGateField = "on";
+const std::string kModifierPrefix = "modifyExpressionValue$";
+constexpr size_t kModifierReach = 4;
 
 bool shift_first_frame(std::vector<unsigned char>& frames) {
     uint8_t tag = frames[0];
@@ -441,6 +443,18 @@ std::vector<Instruction> live_code(jvmtiEnv* jvmti, jclass cls, jmethodID method
     jni_util::jfree(jvmti, pool);
 
     return list;
+}
+
+unsigned char consumer_of(const std::vector<Instruction>& code, size_t i) {
+    size_t next = i + 1;
+
+    for(size_t idx = next; idx < code.size() && idx < next + kModifierReach; idx++) {
+        if(code[idx].name.rfind(kModifierPrefix, 0) == 0) {
+            next = idx + 1;
+        }
+    }
+
+    return next < code.size() ? code[next].op : 0;
 }
 
 FoundMethod declared_method(JNIEnv* env, jvmtiEnv* jvmti, jclass cls, const SigCheck& sig_ok, CodeCheck matches) {

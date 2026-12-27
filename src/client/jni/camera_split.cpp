@@ -3,6 +3,7 @@
 #include "class_patch.h"
 #include "jni_util.h"
 #include "player.h"
+#include "world_render.h"
 
 #include <algorithm>
 #include <string>
@@ -27,6 +28,9 @@ const char* kViewNatives[RotationCount] = {"pitch", "yaw", "prev_pitch", "prev_y
 const char* kViewSig = "(Ljava/lang/Object;)F";
 const char* kLookingSig = "(Ljava/lang/Object;)Z";
 const char* kCameraSig = "(I)F";
+const char* kOrientSig = "(F)V";
+const char* kBridgeSig = "([Ljava/lang/Object;)Ljava/lang/Float;";
+const std::string kBridgePrefix = "mixinextras$bridge$";
 
 struct Handler {
     std::string name;
@@ -49,6 +53,7 @@ std::vector<std::string> player_chain;
 std::string rotation_names[RotationCount];
 jfieldID rotation_fids[RotationCount] = {};
 std::vector<Handler> handlers;
+std::vector<std::string> bridges;
 bool looking = false;
 unsigned holders = 0;
 float camera_yaw = 0.0f;
@@ -61,6 +66,10 @@ jboolean JNICALL native_turn(JNIEnv* env, jclass, jobject target, jfloat yaw, jf
 
     camera_yaw += yaw * 0.15f;
     camera_pitch = std::clamp(camera_pitch - pitch * 0.15f, -90.0f, 90.0f);
+
+    if(!bridges.empty()) {
+        world_render::refresh_terrain(env);
+    }
 
     return JNI_TRUE;
 }
@@ -207,7 +216,7 @@ void learn_handler(jclass cls, const class_patch::Instruction& call) {
 }
 
 bool find_orient_camera(JNIEnv* env) {
-    class_patch::FoundMethod found = class_patch::find_minecraft_method(env, patcher, "(F)V", orients_camera);
+    class_patch::FoundMethod found = class_patch::find_minecraft_method(env, patcher, kOrientSig, orients_camera);
 
     if(!found.cls) {
         return false;
@@ -218,6 +227,14 @@ bool find_orient_camera(JNIEnv* env) {
     for(const class_patch::Instruction& ins : found.code) {
         if(handler_call(ins) && ins.owner == owner) {
             learn_handler(found.cls, ins);
+        }
+    }
+
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, found.cls)) {
+        bool bridge = method.sig == kBridgeSig && method.name.rfind(kBridgePrefix, 0) == 0;
+
+        if(bridge && first_rotation(class_patch::live_code(patcher, found.cls, method.id)) >= 0) {
+            bridges.push_back(method.name);
         }
     }
 
@@ -266,15 +283,25 @@ std::vector<unsigned char> patch_set_angles(const unsigned char* data, size_t le
     return class_patch::insert_prefix(data, length, info, code_pos, pool, gate ? class_patch::gated(pool, helper_name, prefix) : prefix, 3);
 }
 
+void swap_reads(std::vector<unsigned char>& result, const unsigned char* data, const class_patch::ClassInfo& info, size_t code_pos, size_t shift,
+    const uint16_t* refs) {
+    for(const class_patch::Instruction& ins : class_patch::decode_method(data, info, code_pos)) {
+        int rotation = rotation_of(ins);
+
+        if(rotation >= 0) {
+            class_patch::put_instruction(result, code_pos + 14 + shift + ins.pc, 0xB8, refs[rotation]);
+        }
+    }
+}
+
 std::vector<unsigned char> patch_orient_camera(const unsigned char* data, size_t length) {
     class_patch::ClassInfo info;
-    size_t code_pos = class_patch::find_code(data, orient_name, "(F)V", info);
+    size_t code_pos = class_patch::find_code(data, orient_name, kOrientSig, info);
 
     if(!code_pos) {
         return {};
     }
 
-    std::vector<class_patch::Instruction> code = class_patch::decode_method(data, info, code_pos);
     class_patch::ClassWriter pool(info.pool_count);
     uint16_t helper_ref = pool.class_ref(helper_name);
     uint16_t refs[RotationCount];
@@ -284,13 +311,13 @@ std::vector<unsigned char> patch_orient_camera(const unsigned char* data, size_t
     }
 
     std::vector<unsigned char> result = pool.extend(data, length, info);
-    size_t code_start = code_pos + 14 + pool.pool_size();
+    swap_reads(result, data, info, code_pos, pool.pool_size(), refs);
 
-    for(const class_patch::Instruction& ins : code) {
-        int rotation = rotation_of(ins);
+    for(const std::string& bridge : bridges) {
+        size_t bridge_pos = class_patch::find_code(data, bridge, kBridgeSig, info);
 
-        if(rotation >= 0) {
-            class_patch::put_instruction(result, code_start + ins.pc, 0xB8, refs[rotation]);
+        if(bridge_pos) {
+            swap_reads(result, data, info, bridge_pos, pool.pool_size(), refs);
         }
     }
 
@@ -366,7 +393,7 @@ bool ready(JNIEnv* env, jobject player) {
 
     bool ok = class_patch::retransform(env, patcher, entity) && class_patch::retransform(env, patcher, renderer);
     state = ok ? State::Ready : State::Unavailable;
-    wraith_log << "[Wraith] Camera split: patched " << set_angles << " and " << orient_name << " handlers=" << handlers.size() << " ok=" << ok << std::endl;
+    wraith_log << "[Wraith] Camera split: patched " << set_angles << " and " << orient_name << " handlers=" << handlers.size() << " bridges=" << bridges.size() << " ok=" << ok << std::endl;
 
     return ok;
 }

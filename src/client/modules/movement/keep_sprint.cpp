@@ -34,7 +34,7 @@ enum class State {
 };
 
 constexpr double kVanillaKeep = 0.6;
-constexpr size_t kStopReach = 6;
+constexpr size_t kStopReach = 16;
 const char* kKeepSig = "()D";
 const char* kStopSig = "(Ljava/lang/Object;Z)V";
 
@@ -65,19 +65,15 @@ void JNICALL native_stop_sprint(JNIEnv* env, jclass, jobject target, jboolean va
     env->CallVoidMethod(target, set_sprinting, value);
 }
 
-bool slows(const class_patch::Instruction& ins) {
-    return ins.op == 0x14 && ins.number == kVanillaKeep && ins.next == 0x6B;
-}
-
-bool stops_sprint(const class_patch::Instruction& ins) {
-    return ins.op == 0xB6 && ins.desc == "(Z)V" && ins.prev == 0x03;
+bool slows(const std::vector<class_patch::Instruction>& code, size_t i) {
+    return code[i].op == 0x14 && code[i].number == kVanillaKeep && class_patch::consumer_of(code, i) == 0x6B;
 }
 
 std::vector<size_t> knockback_sites(const std::vector<class_patch::Instruction>& code) {
     std::vector<size_t> sites;
 
     for(size_t i = 0; i < code.size(); i++) {
-        if(slows(code[i])) {
+        if(slows(code, i)) {
             sites.push_back(i);
         }
     }
@@ -87,9 +83,12 @@ std::vector<size_t> knockback_sites(const std::vector<class_patch::Instruction>&
     }
 
     size_t end = std::min(code.size(), sites[1] + kStopReach);
+    bool loads_false = false;
 
     for(size_t i = sites[1] + 1; i < end; i++) {
-        if(stops_sprint(code[i])) {
+        loads_false = loads_false || code[i].op == 0x03;
+
+        if(loads_false && code[i].op == 0xB6 && code[i].desc == "(Z)V") {
             sites.push_back(i);
 
             return sites;

@@ -83,6 +83,7 @@ size_t instruction_length(const unsigned char* code, size_t pc);
 std::vector<Instruction> decode(const unsigned char* pool, const ClassInfo& info, const unsigned char* code, size_t length);
 std::vector<Instruction> decode_method(const unsigned char* data, const ClassInfo& info, size_t code_pos);
 std::vector<Instruction> live_code(jvmtiEnv* jvmti, jclass cls, jmethodID method);
+unsigned char consumer_of(const std::vector<Instruction>& code, size_t i);
 using SigCheck = std::function<bool(const std::string& sig)>;
 using CodeCheck = bool (*)(const std::vector<Instruction>& code);
 
