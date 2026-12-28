@@ -42,6 +42,7 @@ bool can_see(JNIEnv* env, jobject self, jobject entity);
 bool horizontal_motion(JNIEnv* env, jobject entity, double out[2]);
 void set_horizontal_motion(JNIEnv* env, jobject entity, const double motion[2]);
 int hurt_time(JNIEnv* env, jobject player);
+int entity_id(JNIEnv* env, jobject entity);
 bool is_living(JNIEnv* env, jobject entity);
 Kind kind_of(JNIEnv* env, jobject entity);
 bool kind_wanted(Kind kind, bool mobs, bool animals);

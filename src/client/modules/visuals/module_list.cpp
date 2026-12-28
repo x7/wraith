@@ -60,7 +60,21 @@ float text_width(ImFont* font, const std::string& text) {
     return font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text.c_str()).x;
 }
 
+std::string delay_text(const Setting& delay) {
+    std::string low = std::to_string(static_cast<int>(delay.float_val));
+    std::string high = std::to_string(static_cast<int>(delay.high_val));
+
+    return (delay.high_val > delay.float_val ? low + "-" + high : low) + delay.suffix;
+}
+
 std::string detail_of(Module& module) {
+    Setting* ground = module.setting("Ground Delay");
+    Setting* air = module.setting("Air Delay");
+
+    if(ground && air) {
+        return delay_text(*ground) + " " + delay_text(*air);
+    }
+
     Setting* cps = module.setting("CPS");
     std::string cps_text;
 

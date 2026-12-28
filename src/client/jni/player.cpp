@@ -1158,6 +1158,18 @@ int hurt_time(JNIEnv* env, jobject player) {
     return hurt_time_fid ? env->GetIntField(player, hurt_time_fid) : 0;
 }
 
+int entity_id(JNIEnv* env, jobject entity) {
+    static jmethodID hash_code = nullptr;
+
+    if(!hash_code) {
+        jclass object = env->FindClass("java/lang/Object");
+        hash_code = env->GetMethodID(object, "hashCode", "()I");
+        env->DeleteLocalRef(object);
+    }
+
+    return env->CallIntMethod(entity, hash_code);
+}
+
 bool is_living(JNIEnv* env, jobject entity) {
     if(!types_learned) {
         learn_types(env);

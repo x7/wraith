@@ -5,13 +5,11 @@
 #include "../../jni/packet_hold.h"
 #include "../../jni/player.h"
 #include "../../jni/world_render.h"
-#include "../utility/friends.h"
 #include "../utility/pacer.h"
+#include "enemies.h"
 #include "weapons.h"
-#include "../utility/anti_bot.h"
 
 #include <chrono>
-#include <cmath>
 
 namespace wraith {
 namespace {
@@ -73,60 +71,6 @@ void draw(JNIEnv*, const world_render::View& view) {
     world_render::end_lines();
 }
 
-bool center_of(JNIEnv* env, jobject entity, double out[3]) {
-    double min[3];
-    double max[3];
-
-    if(!player::bounds(env, entity, min, max)) {
-        return false;
-    }
-
-    for(int k = 0; k < 3; k++) {
-        out[k] = (min[k] + max[k]) / 2.0;
-    }
-
-    return true;
-}
-
-bool enemy(JNIEnv* env, jobject self, jobject entity) {
-    if(!entity || env->IsSameObject(entity, self) || player::kind_of(env, entity) != player::Kind::Player) {
-        return false;
-    }
-
-    float hp = 0.0f;
-    float max_hp = 0.0f;
-
-    if(!player::health(env, entity, hp, max_hp) || hp <= 0.0f) {
-        return false;
-    }
-
-    return !anti_bot::is_bot(env, entity) && !friends::is_friend(player::name(env, entity));
-}
-
-double nearest_enemy(JNIEnv* env, jobject self) {
-    double mine[3];
-    jobject world = center_of(env, self, mine) ? player::world(env) : nullptr;
-    jobjectArray list = world ? player::entities(env, world) : nullptr;
-    jsize len = list ? env->GetArrayLength(list) : 0;
-    double best = -1.0;
-
-    for(jsize idx = 0; idx < len; idx++) {
-        jobject entity = env->GetObjectArrayElement(list, idx);
-        double pos[3];
-
-        if(enemy(env, self, entity) && center_of(env, entity, pos)) {
-            double dist = std::sqrt(std::pow(pos[0] - mine[0], 2) + std::pow(pos[1] - mine[1], 2) + std::pow(pos[2] - mine[2], 2));
-            best = best < 0.0 || dist < best ? dist : best;
-        }
-
-        jni_util::drop(env, {entity});
-    }
-
-    jni_util::drop(env, {list, world});
-
-    return best;
-}
-
 bool attacking(JNIEnv* env) {
     Input& input = Input::instance();
     jobject attack = input.keybind("key.attack");
@@ -177,7 +121,7 @@ void begin(JNIEnv* env, Module& module, jobject self) {
 }
 
 void step(JNIEnv* env, Module& module, jobject self) {
-    double dist = nearest_enemy(env, self);
+    double dist = enemies::nearby(env, self).distance;
     const Setting* range = module.setting("Range");
     bool weapon = !module.setting("Holding Weapon")->bool_val || weapons::holding(env, self);
 

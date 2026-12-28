@@ -5,6 +5,7 @@
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
+#include "knockback_delay.h"
 
 #include <algorithm>
 #include <chrono>
@@ -271,7 +272,8 @@ bool fresh_hit(JNIEnv* env, jobject player) {
 
 void jump_reset(JNIEnv* env, jobject player, float chance, bool playing) {
     jobject key = Input::instance().keybind("key.jump");
-    bool hit = fresh_hit(env, player);
+    bool hurt = fresh_hit(env, player);
+    bool hit = knockback_delay::just_landed() || (hurt && !knockback_delay::holding());
     bool grounded = player::on_ground(env, player);
     bool standing = grounded && was_grounded;
     auto now = std::chrono::steady_clock::now();

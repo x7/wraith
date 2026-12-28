@@ -5,8 +5,11 @@
 #include "../core/log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -18,16 +21,28 @@ enum class State {
     Unavailable
 };
 
-using Clock = std::chrono::steady_clock;
+struct Lane {
+    bool live = false;
+    std::vector<jint> removed;
+};
 
 struct Held {
     jobject self;
     jobject first;
     jobject second;
     Clock::time_point at;
+    Lane lane;
+};
+
+struct EntityPacket {
+    jclass type;
+    jmethodID getter;
+    jfieldID field;
 };
 
 constexpr jint kVarargs = 0x0080;
+constexpr double kVelocityScale = 8000.0;
+constexpr int kNoEntity = -1;
 const char* kHoldSig = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z";
 const std::string kContext = "Lio/netty/channel/ChannelHandlerContext;";
 const std::string kListeners = "[Lio/netty/util/concurrent/GenericFutureListener;";
@@ -41,6 +56,13 @@ jclass local_channel = nullptr;
 jclass packet_class = nullptr;
 jclass keep_in = nullptr;
 jclass keep_out = nullptr;
+jclass knockback_packet = nullptr;
+jmethodID knockback_entity = nullptr;
+jclass teleport_packet = nullptr;
+jclass sound_packet = nullptr;
+jclass removal_packet = nullptr;
+jmethodID removed_entities = nullptr;
+std::vector<EntityPacket> entity_packets;
 jfieldID channel_fid = nullptr;
 jmethodID send_mid = nullptr;
 jmethodID read_mid = nullptr;
@@ -52,9 +74,14 @@ std::string read_sig;
 
 std::mutex lock;
 std::vector<Held> queues[WayCount];
-unsigned holders[WayCount] = {};
+std::map<unsigned, Clock::time_point> holders[WayCount];
+bool draining[WayCount] = {};
+std::set<int> live_players;
+Clock::time_point last_released[WayCount];
 bool ping_fix = false;
 Watcher watcher = nullptr;
+std::atomic<KnockbackWatcher> knockback_watcher{nullptr};
+std::atomic<TeleportWatcher> teleport_watcher{nullptr};
 jobjectArray no_listeners = nullptr;
 thread_local jobject replaying = nullptr;
 
@@ -70,15 +97,34 @@ bool is_replay(JNIEnv* env, jobject packet) {
     return replaying && env->IsSameObject(packet, replaying);
 }
 
-jboolean keep(JNIEnv* env, int way, jobject self, jobject first, jobject second, jobject packet) {
+Clock::time_point cutoff(int way, bool live) {
+    Clock::time_point earliest = Clock::time_point::max();
+
+    for(const auto& [owner, held_from] : holders[way]) {
+        earliest = live && owner == kKnockbackDelay ? earliest : std::min(earliest, held_from);
+    }
+
+    return earliest;
+}
+
+bool must_wait(int way, bool live) {
+    Clock::time_point never = Clock::time_point::max();
+    Clock::time_point ends[] = {cutoff(way, false), cutoff(way, true)};
+
+    return draining[way] || ends[live] != never || std::any_of(queues[way].begin(), queues[way].end(), [&](const Held& held) {
+        return held.at < ends[held.lane.live];
+    });
+}
+
+jboolean keep(JNIEnv* env, int way, jobject self, jobject first, jobject second, jobject packet, const Lane& lane = {}) {
     std::lock_guard<std::mutex> guard(lock);
     jclass pass = way == Outbound ? keep_out : keep_in;
 
-    if(!holders[way] || (ping_fix && pass && env->IsInstanceOf(packet, pass)) || is_local(env, self)) {
+    if(!must_wait(way, lane.live) || (ping_fix && pass && env->IsInstanceOf(packet, pass)) || is_local(env, self)) {
         return JNI_FALSE;
     }
 
-    queues[way].push_back({env->NewGlobalRef(self), env->NewGlobalRef(first), env->NewGlobalRef(second), Clock::now()});
+    queues[way].push_back({env->NewGlobalRef(self), env->NewGlobalRef(first), env->NewGlobalRef(second), Clock::now(), lane});
 
     return JNI_TRUE;
 }
@@ -103,48 +149,89 @@ void replay_packet(JNIEnv* env, int way, jobject self, jobject first, jobject se
     replaying = previous;
 }
 
+int entity_of(JNIEnv* env, jobject packet) {
+    for(const EntityPacket& known : entity_packets) {
+        if(env->IsInstanceOf(packet, known.type)) {
+            return known.getter ? env->CallIntMethod(packet, known.getter) : env->GetIntField(packet, known.field);
+        }
+    }
+
+    return kNoEntity;
+}
+
+std::vector<jint> removed_by(JNIEnv* env, jobject packet) {
+    if(!removed_entities || !env->IsInstanceOf(packet, removal_packet)) {
+        return {};
+    }
+
+    jintArray list = static_cast<jintArray>(env->CallObjectMethod(packet, removed_entities));
+    std::vector<jint> ids(list ? env->GetArrayLength(list) : 0);
+
+    if(!ids.empty()) {
+        env->GetIntArrayRegion(list, 0, static_cast<jsize>(ids.size()), ids.data());
+    }
+
+    jni_util::drop(env, {list});
+
+    return ids;
+}
+
+void forget(std::set<int>& players, const std::vector<jint>& removed) {
+    for(jint id : removed) {
+        players.erase(id);
+    }
+}
+
+Lane lane_of(JNIEnv* env, jobject packet) {
+    Lane lane;
+    lane.removed = removed_by(env, packet);
+    int entity = entity_of(env, packet);
+    bool sound = sound_packet && env->IsInstanceOf(packet, sound_packet);
+    std::lock_guard<std::mutex> guard(lock);
+    forget(live_players, lane.removed);
+    lane.live = live_players.count(entity) || (sound && !live_players.empty());
+
+    return lane;
+}
+
 jboolean JNICALL native_hold_in(JNIEnv* env, jclass, jobject self, jobject context, jobject packet) {
     if(is_replay(env, packet)) {
         return JNI_FALSE;
     }
 
-    return keep(env, Inbound, self, context, packet, packet);
-}
+    KnockbackWatcher on_knockback = knockback_watcher;
 
-void add_holder(unsigned owner, int way) {
-    std::lock_guard<std::mutex> guard(lock);
-    holders[way] |= owner;
-}
-
-bool remove_holder(unsigned owner, int way) {
-    std::lock_guard<std::mutex> guard(lock);
-    unsigned others = holders[way] & ~owner;
-
-    if(!others && !queues[way].empty()) {
-        return false;
+    if(on_knockback && knockback_entity && env->IsInstanceOf(packet, knockback_packet)) {
+        on_knockback(env, env->CallIntMethod(packet, knockback_entity));
     }
 
-    holders[way] = others;
+    TeleportWatcher on_teleport = teleport_watcher;
 
-    return true;
+    if(on_teleport && teleport_packet && env->IsInstanceOf(packet, teleport_packet)) {
+        on_teleport();
+        std::lock_guard<std::mutex> guard(lock);
+        live_players.clear();
+    }
+
+    return keep(env, Inbound, self, context, packet, packet, on_knockback ? lane_of(env, packet) : Lane());
 }
 
-std::vector<Held> take(unsigned owner, int way, long min_age_ms) {
+std::vector<Held> take_ready(int way) {
     std::lock_guard<std::mutex> guard(lock);
     std::vector<Held>& queue = queues[way];
+    Clock::time_point ends[] = {cutoff(way, false), cutoff(way, true)};
+    auto end = std::stable_partition(queue.begin(), queue.end(), [&](const Held& held) {
+        return held.at < ends[held.lane.live];
+    });
+    std::vector<Held> ready(queue.begin(), end);
+    queue.erase(queue.begin(), end);
+    draining[way] = !ready.empty();
 
-    if(holders[way] & ~owner) {
-        return {};
+    for(const Held& held : ready) {
+        last_released[way] = held.lane.live ? last_released[way] : held.at;
     }
 
-    Clock::time_point cutoff = Clock::now() - std::chrono::milliseconds(min_age_ms);
-    auto end = std::find_if(queue.begin(), queue.end(), [&](const Held& held) {
-        return held.at > cutoff;
-    });
-    std::vector<Held> taken(queue.begin(), end);
-    queue.erase(queue.begin(), end);
-
-    return taken;
+    return ready;
 }
 
 void let_through(JNIEnv* env, int way, const std::vector<Held>& taken, bool replay) {
@@ -154,6 +241,15 @@ void let_through(JNIEnv* env, int way, const std::vector<Held>& taken, bool repl
         }
 
         jni_util::drop_global(env, {held.self, held.first, held.second});
+    }
+}
+
+void drain(JNIEnv* env, int way, bool replay) {
+    std::vector<Held> ready = take_ready(way);
+
+    while(!ready.empty()) {
+        let_through(env, way, ready, replay);
+        ready = take_ready(way);
     }
 }
 
@@ -248,11 +344,13 @@ bool reply_in(JNIEnv* env, jclass handler, const std::vector<class_patch::Instru
     return false;
 }
 
+bool handles_packet(const jni_util::MethodInfo& method) {
+    return method.sig.rfind("(L", 0) == 0 && method.sig.find(';') == method.sig.size() - 3 && !(method.mods & jni_util::kNoBody);
+}
+
 bool keep_alive_in(JNIEnv* env, jclass handler) {
     for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, handler)) {
-        bool shaped = method.sig.rfind("(L", 0) == 0 && method.sig.find(';') == method.sig.size() - 3 && !(method.mods & jni_util::kNoBody);
-
-        if(shaped && reply_in(env, handler, class_patch::live_code(patcher, handler, method.id))) {
+        if(handles_packet(method) && reply_in(env, handler, class_patch::live_code(patcher, handler, method.id))) {
             return true;
         }
     }
@@ -260,10 +358,110 @@ bool keep_alive_in(JNIEnv* env, jclass handler) {
     return false;
 }
 
-bool keep_alive_from(JNIEnv* env, jclass cls) {
+bool scales_velocity(const std::vector<class_patch::Instruction>& code) {
+    return std::count_if(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0x14 && ins.number == kVelocityScale;
+    }) == 3;
+}
+
+bool answers_position(const std::vector<class_patch::Instruction>& code) {
+    return std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0xB7 && ins.name == "<init>" && ins.desc.find("DDDFFZ)V") != std::string::npos;
+    });
+}
+
+void learn_knockback(JNIEnv* env, jclass type, const std::string& packet, const std::vector<class_patch::Instruction>& code) {
+    auto entity_getter = std::find_if(code.begin(), code.end(), [&](const class_patch::Instruction& ins) {
+        return ins.op == 0xB6 && ins.owner == packet && ins.desc == "()I";
+    });
+
+    if(entity_getter != code.end()) {
+        knockback_packet = static_cast<jclass>(env->NewGlobalRef(type));
+        knockback_entity = jni_util::method_id(env, type, entity_getter->name.c_str(), "()I");
+    }
+}
+
+std::string looked_up_by(const std::vector<class_patch::Instruction>& code, const std::string& packet, const std::string& entity) {
+    std::string getter;
+    int found = 0;
+
+    for(size_t idx = 0; idx + 1 < code.size(); idx++) {
+        bool lookup = code[idx].op == 0xB6 && code[idx].owner == packet && code[idx].desc == "()I" && code[idx + 1].op == 0xB6 && code[idx + 1].desc == "(I)" + entity;
+        getter = lookup ? code[idx].name : getter;
+        found += lookup;
+    }
+
+    return found == 1 ? getter : "";
+}
+
+std::string getter_of(const std::vector<class_patch::Instruction>& code, const std::string& packet, const std::string& returned) {
+    auto getter = std::find_if(code.begin(), code.end(), [&](const class_patch::Instruction& ins) {
+        return ins.op == 0xB6 && ins.owner == packet && ins.desc.substr(ins.desc.find(')') + 1) == returned;
+    });
+
+    return getter == code.end() ? "" : getter->name;
+}
+
+bool plays_sound(const std::vector<class_patch::Instruction>& code) {
+    return std::any_of(code.begin(), code.end(), [](const class_patch::Instruction& ins) {
+        return ins.op == 0xB6 && ins.desc == "(DDDLjava/lang/String;FFZ)V";
+    });
+}
+
+void learn_live(JNIEnv* env, jclass type, const std::string& packet, const std::string& entity, const std::vector<class_patch::Instruction>& code) {
+    std::string getter = looked_up_by(code, packet, entity);
+    std::vector<jfieldID> numbers = getter.empty() && !getter_of(code, packet, entity).empty() ? jni_util::fields_of_type(env, type, "I") : std::vector<jfieldID>();
+    std::string removed = getter_of(code, packet, "[I");
+    bool removes_entity = std::any_of(code.begin(), code.end(), [&](const class_patch::Instruction& ins) {
+        return ins.op == 0xB6 && ins.desc == "(I)" + entity;
+    });
+
+    if(!getter.empty() || numbers.size() == 1) {
+        jmethodID method = getter.empty() ? nullptr : jni_util::method_id(env, type, getter.c_str(), "()I");
+        entity_packets.push_back({static_cast<jclass>(env->NewGlobalRef(type)), method, method ? nullptr : numbers.front()});
+    }
+
+    if(plays_sound(code) && !getter_of(code, packet, "Ljava/lang/String;").empty()) {
+        sound_packet = static_cast<jclass>(env->NewGlobalRef(type));
+    }
+
+    if(!removed.empty() && removes_entity) {
+        removal_packet = static_cast<jclass>(env->NewGlobalRef(type));
+        removed_entities = jni_util::method_id(env, type, removed.c_str(), "()[I");
+    }
+}
+
+void learn_packets(JNIEnv* env, jclass handler, const std::string& entity) {
+    for(const jni_util::MethodInfo& method : jni_util::methods_of(patcher, handler)) {
+        std::string packet = handles_packet(method) ? method.sig.substr(2, method.sig.size() - 5) : "";
+        jclass type = packet.empty() ? nullptr : packet_named(env, handler, packet);
+        std::vector<class_patch::Instruction> code = type ? class_patch::live_code(patcher, handler, method.id) : std::vector<class_patch::Instruction>();
+
+        if(type) {
+            learn_live(env, type, packet, entity, code);
+        }
+
+        if(scales_velocity(code)) {
+            learn_knockback(env, type, packet, code);
+        }
+
+        if(answers_position(code)) {
+            teleport_packet = static_cast<jclass>(env->NewGlobalRef(type));
+        }
+
+        jni_util::drop(env, {type});
+    }
+}
+
+bool keep_alive_from(JNIEnv* env, jclass cls, const std::string& entity) {
     for(const jni_util::FieldInfo& field : jni_util::fields_of(patcher, cls)) {
         jclass type = field.sig.rfind("L", 0) == 0 && field.sig.rfind("Ljava/", 0) != 0 ? jni_util::load_class(env, cls, jni_util::strip_sig(field.sig.c_str())) : nullptr;
         bool found = type && keep_alive_in(env, type);
+
+        if(found) {
+            learn_packets(env, type, entity);
+        }
+
         jni_util::drop(env, {type});
 
         if(found) {
@@ -277,17 +475,19 @@ bool keep_alive_from(JNIEnv* env, jclass cls) {
 void learn_keep_alive(JNIEnv* env) {
     jobject player = packet_class ? Game::instance().local_player(env) : nullptr;
     jclass cls = player ? env->GetObjectClass(player) : nullptr;
+    jclass base = player ? jni_util::base_class(env, player) : nullptr;
+    std::string entity = base ? "L" + jni_util::class_name(patcher, base) + ";" : "";
     bool found = false;
 
     if(cls) {
         jni_util::walk_hierarchy(env, cls, [&](jclass current) {
-            found = keep_alive_from(env, current);
+            found = keep_alive_from(env, current, entity);
 
             return found;
         });
     }
 
-    jni_util::drop(env, {cls, player});
+    jni_util::drop(env, {base, cls, player});
 }
 
 std::vector<unsigned char> prefix_hold(const unsigned char* data, size_t length, const std::string& name, const std::string& sig, const char* native) {
@@ -328,6 +528,12 @@ void JNICALL on_class_file(jvmtiEnv* jvmti, JNIEnv* env, jclass redefined, jobje
         class_patch::hand_back(jvmti, patch_manager(data, static_cast<size_t>(length)), new_length, new_data);
     }
 }
+
+void refresh_gate(JNIEnv* env) {
+    std::lock_guard<std::mutex> guard(lock);
+    bool holding = !holders[Outbound].empty() || !holders[Inbound].empty();
+    class_patch::set_gate(env, helper, holding || watcher || knockback_watcher);
+}
 }
 
 bool ready(JNIEnv* env) {
@@ -351,10 +557,10 @@ bool ready(JNIEnv* env) {
         {"hold_in", kHoldSig, reinterpret_cast<void*>(native_hold_in)},
     });
     gate = class_patch::has_gate(env, helper);
+    learn_keep_alive(env);
     bool ok = helper && class_patch::retransform(env, patcher, manager);
     state = ok ? State::Ready : State::Unavailable;
-    learn_keep_alive(env);
-    wraith_log << "[Wraith] Packet hold: patched " << helper_name << " send=" << send_name << " read=" << read_name << " keep_alive=" << (keep_out != nullptr) << " ok=" << ok << std::endl;
+    wraith_log << "[Wraith] Packet hold: patched " << helper_name << " send=" << send_name << " read=" << read_name << " keep_alive=" << (keep_out != nullptr) << " knockback=" << (knockback_entity != nullptr) << " teleport=" << (teleport_packet != nullptr) << " entity=" << entity_packets.size() << " sound=" << (sound_packet != nullptr) << " removal=" << (removed_entities != nullptr) << " ok=" << ok << std::endl;
 
     return ok;
 }
@@ -366,26 +572,70 @@ void claim(JNIEnv* env, unsigned owner, int way, bool on, bool replay) {
 
     if(on) {
         class_patch::set_gate(env, helper, true);
-        add_holder(owner, way);
+        std::lock_guard<std::mutex> guard(lock);
+        holders[way].emplace(owner, Clock::now());
 
         return;
     }
 
-    while(!remove_holder(owner, way)) {
-        let_through(env, way, take(owner, way, 0), replay);
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        holders[way].erase(owner);
     }
 
-    class_patch::set_gate(env, helper, holders[Outbound] || holders[Inbound] || watcher);
+    drain(env, way, replay);
+    refresh_gate(env);
 }
 
 void release_aged(JNIEnv* env, unsigned owner, int way, long min_age_ms) {
-    if(state == State::Ready) {
-        let_through(env, way, take(owner, way, min_age_ms), true);
+    if(state != State::Ready) {
+        return;
     }
+
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        auto holder = holders[way].find(owner);
+
+        if(holder != holders[way].end()) {
+            holder->second = std::max(holder->second, Clock::now() - std::chrono::milliseconds(min_age_ms));
+        }
+    }
+
+    drain(env, way, true);
+}
+
+bool released_since(int way, Clock::time_point at) {
+    std::lock_guard<std::mutex> guard(lock);
+
+    return last_released[way] >= at;
 }
 
 void watch_out(Watcher fn) {
     watcher = fn;
+}
+
+void watch_knockback(JNIEnv* env, KnockbackWatcher on_knockback, TeleportWatcher on_teleport) {
+    if(state != State::Ready || knockback_watcher == on_knockback) {
+        return;
+    }
+
+    teleport_watcher = on_teleport;
+    knockback_watcher = on_knockback;
+    refresh_gate(env);
+}
+
+void keep_live(std::set<int> players) {
+    std::lock_guard<std::mutex> guard(lock);
+
+    if(draining[Inbound] || holders[Inbound].count(kKnockbackDelay)) {
+        return;
+    }
+
+    for(const Held& held : queues[Inbound]) {
+        forget(players, held.lane.removed);
+    }
+
+    live_players = std::move(players);
 }
 
 void dispatch(JNIEnv* env, jobject net, jobject packet) {

@@ -66,6 +66,7 @@ set(CLIENT_SOURCES
     modules/rotation.cpp
     modules/combat/aim_assist.cpp
     modules/combat/auto_weapon.cpp
+    modules/combat/enemies.cpp
     modules/combat/hit_select.cpp
     modules/combat/hitboxes.cpp
     modules/combat/lag_range.cpp
@@ -75,6 +76,7 @@ set(CLIENT_SOURCES
     modules/combat/right_clicker.cpp
     modules/combat/sprint_reset.cpp
     modules/combat/knockback_displacement.cpp
+    modules/combat/knockback_delay.cpp
     modules/combat/velocity.cpp
     modules/combat/weapons.cpp
     modules/movement/edge.cpp
