@@ -391,6 +391,7 @@ constexpr float kRowHeight = 34.0f;
 constexpr float kSliderRowHeight = 46.0f;
 constexpr float kModeHeight = 28.0f;
 constexpr float kProfileHeight = 60.0f;
+constexpr float kProfileActions = 288.0f;
 constexpr float kWindowRound = 14.0f;
 constexpr float kCardRound = 11.0f;
 constexpr float kRound = 8.0f;
@@ -553,7 +554,7 @@ std::string bind_label(bool binding, int keybind) {
     }
 
     if(keybind == 0) {
-        return "Set key";
+        return "Set Key";
     }
 
     if(keybind >= XK_a && keybind <= XK_z) {
@@ -1275,11 +1276,11 @@ void Gui::draw_profile(const std::string& profile, ImVec2 pos, float width) {
     put_text(draw_list, font_bold, ImVec2(pos.x + kCardPadding, pos.y + 12.0f), loaded ? kWhite : theme::soft, name.c_str());
     put_text(draw_list, font_small, ImVec2(pos.x + kCardPadding, pos.y + 33.0f), loaded ? theme::accent_text : theme::muted, note.c_str());
 
-    float right = max.x - 14.0f;
+    float left = max.x - 14.0f - kProfileActions;
     auto action = [&](float button_width, ButtonLook look, const char* label) {
-        ImVec2 min(right - button_width, pos.y + 15.0f);
-        ImVec2 end(right, max.y - 15.0f);
-        right = min.x - 6.0f;
+        ImVec2 min(left, pos.y + 15.0f);
+        ImVec2 end(left + button_width, max.y - 15.0f);
+        left = end.x + 6.0f;
 
         return button(font_small, min, end, look, label) && clicked;
     };
@@ -1288,13 +1289,13 @@ void Gui::draw_profile(const std::string& profile, ImVec2 pos, float width) {
         config.load(profile);
     }
 
+    if(editable && action(62.0f, ButtonLook::Plain, "Save")) {
+        config.save(profile);
+    }
+
     if(action(84.0f, binding ? ButtonLook::Waiting : ButtonLook::Plain, bind_label(binding, config.profile_bind(profile)).c_str())) {
         binding_profile = binding ? std::string() : profile;
         binding_module = nullptr;
-    }
-
-    if(editable && action(62.0f, ButtonLook::Plain, "Save")) {
-        config.save(profile);
     }
 
     if(editable && action(62.0f, ButtonLook::Danger, "Delete")) {

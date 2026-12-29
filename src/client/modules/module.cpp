@@ -116,6 +116,23 @@ void ModuleManager::init() {
     }
 }
 
+void ModuleManager::restore_defaults() {
+    for(size_t i = 0; i < modules.size(); i++) {
+        Module fresh = module_creators()[i]();
+        modules[i].enabled = fresh.enabled;
+        modules[i].hold_bind = fresh.hold_bind;
+        modules[i].keybind = fresh.keybind;
+
+        for(Setting& setting : modules[i].settings) {
+            const Setting& original = *fresh.setting(setting.name);
+            setting.bool_val = original.bool_val;
+            setting.mode_index = original.mode_index;
+            setting.float_val = original.float_val;
+            setting.high_val = original.high_val;
+        }
+    }
+}
+
 void ModuleManager::update(JNIEnv* env, bool in_game) {
     Game& game = Game::instance();
 

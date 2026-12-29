@@ -77,6 +77,7 @@ public:
     static ModuleManager& instance();
 
     void init();
+    void restore_defaults();
     void update(JNIEnv* env, bool in_game);
     std::vector<std::string> categories() const;
     std::vector<Module*> modules_in(const std::string& category);

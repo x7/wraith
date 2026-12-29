@@ -272,6 +272,11 @@ bool ConfigManager::load(const std::string& name) {
         std::string value = line.substr(key_end + 2);
         value.erase(std::remove(value.begin(), value.end(), ' '), value.end());
         value.erase(std::remove(value.begin(), value.end(), ','), value.end());
+
+        if(!parsed) {
+            ModuleManager::instance().restore_defaults();
+        }
+
         parsed = true;
 
         if(value == "{") {
@@ -310,6 +315,10 @@ bool ConfigManager::load(const std::string& name) {
 
     if(has_position) {
         Gui::instance().set_position(gui_position);
+    }
+
+    if(name == "default") {
+        Gui::instance().center();
     }
 
     if(stale > 0) {

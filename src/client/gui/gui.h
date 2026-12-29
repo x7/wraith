@@ -106,6 +106,10 @@ public:
 
     void set_position(ImVec2 pos);
 
+    void center() {
+        window_placed = false;
+    }
+
 private:
     Gui() = default;
 
