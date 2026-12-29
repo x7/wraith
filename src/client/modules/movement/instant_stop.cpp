@@ -43,12 +43,13 @@ void update(JNIEnv* env, Module& module, bool playing) {
         moving = moving || (key && input.keybind_held(env, key));
     }
 
-    pending_stop = (pending_stop || was_moving) && !moving;
-    was_moving = moving;
-    bool grounded = pending_stop && player::on_ground(env, player);
+    bool grounded = player::on_ground(env, player);
+    bool jumping = grounded && input.held(env, "key.jump");
     bool knocked = player::hurt_time(env, player) > 0;
+    pending_stop = (pending_stop || was_moving) && !moving && !knocked && !jumping;
+    was_moving = moving;
 
-    if(grounded && !knocked) {
+    if(pending_stop && grounded) {
         const double still[2] = {0.0, 0.0};
         player::set_horizontal_motion(env, player, still);
         pending_stop = false;
