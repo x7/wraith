@@ -25,12 +25,14 @@ float quantize(float value);
 void refresh_step(JNIEnv* env);
 void turn_by(JNIEnv* env, jobject self, const player::Rotations& rot, float yaw, float pitch);
 
+void angles_to(const double eye[3], const double point[3], float& yaw, float& pitch);
 void walk(JNIEnv* env, const double dir[2], float yaw);
 void stop_walk(JNIEnv* env);
 
 bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel, bool keep_move = true);
 bool flick(JNIEnv* env, jobject self, float yaw);
 void unflick(JNIEnv* env);
+void face(JNIEnv* env, jobject self, float yaw, float pitch);
 void hold();
 void shift(float yaw, float pitch);
 bool active();

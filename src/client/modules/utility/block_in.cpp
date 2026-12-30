@@ -281,15 +281,6 @@ void press_jump(JNIEnv* env, bool want) {
     jumping = false;
 }
 
-void angles_to(const double eye[3], const double point[3], float& yaw, float& pitch) {
-    double dx = point[0] - eye[0];
-    double dy = point[1] - eye[1];
-    double dz = point[2] - eye[2];
-    double flat = std::sqrt(dx * dx + dz * dz);
-    yaw = static_cast<float>(std::atan2(dz, dx) * kDegrees - 90.0);
-    pitch = static_cast<float>(-std::atan2(dy, flat) * kDegrees);
-}
-
 bool locked(const Cell& cell) {
     return cell == clicked && Clock::now() - clicked_at < kRetry;
 }
@@ -300,7 +291,7 @@ float turn_cost(const Scene& scene, const Face& face) {
     float yaw = 0.0f;
     float pitch = 0.0f;
     face_point(face, center, point);
-    angles_to(scene.eye, point, yaw, pitch);
+    rotation::angles_to(scene.eye, point, yaw, pitch);
 
     return std::fabs(rotation::wrap(yaw - scene.from[0])) + std::fabs(pitch - scene.from[1]);
 }
@@ -348,7 +339,7 @@ void aim_at(JNIEnv* env, Module& module, jobject self, const Face& face, const d
     float yaw = 0.0f;
     float pitch = 0.0f;
     face_point(face, jitter, point);
-    angles_to(eye, point, yaw, pitch);
+    rotation::angles_to(eye, point, yaw, pitch);
     float speed = module.setting("Rotation Speed")->float_val;
     stats.aimed += rotation::aim(env, self, yaw, pitch, speed, speed, rotation::kPlace) ? 1 : 0;
 }

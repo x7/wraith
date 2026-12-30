@@ -55,6 +55,7 @@ Clock::time_point last_frame;
 bool fresh_start = false;
 bool fixing = false;
 float flicked = 0.0f;
+bool facing = false;
 
 struct Pose {
     float body = 0.0f;
@@ -437,6 +438,11 @@ float frame_time() {
 }
 
 bool step(JNIEnv* env, jobject self, const player::Rotations& rot, float dt) {
+    if(flicked != 0.0f || facing) {
+        send(env, self, rot);
+        return false;
+    }
+
     if(request.fresh) {
         approach(wrap(request.yaw - real_y), request.pitch - real_p, request.h, request.v, dt, request.feel);
         send(env, self, rot);
@@ -444,11 +450,6 @@ bool step(JNIEnv* env, jobject self, const player::Rotations& rot, float dt) {
     }
 
     if(request.held) {
-        return false;
-    }
-
-    if(flicked != 0.0f) {
-        send(env, self, rot);
         return false;
     }
 
@@ -567,6 +568,15 @@ void turn_by(JNIEnv* env, jobject self, const player::Rotations& rot, float yaw,
     nudge(env, self, rot.fids[player::Pitch], rot.fids[player::PrevPitch], pitch, 90.0f);
 }
 
+void angles_to(const double eye[3], const double point[3], float& yaw, float& pitch) {
+    double dx = point[0] - eye[0];
+    double dy = point[1] - eye[1];
+    double dz = point[2] - eye[2];
+    double flat = std::sqrt(dx * dx + dz * dz);
+    yaw = static_cast<float>(std::atan2(dz, dx) * kDegrees - 90.0);
+    pitch = static_cast<float>(-std::atan2(dy, flat) * kDegrees);
+}
+
 void walk(JNIEnv* env, const double dir[2], float yaw) {
     press_move(env, best_move(dir, yaw));
 }
@@ -617,7 +627,22 @@ void unflick(JNIEnv* env) {
     }
 
     flicked = 0.0f;
+    facing = false;
     jni_util::drop(env, {self});
+}
+
+void face(JNIEnv* env, jobject self, float yaw, float pitch) {
+    const player::Rotations* rot = player::rotations(env, self);
+
+    if(!rot || (!active() && !start(env, self))) {
+        return;
+    }
+
+    calm();
+    facing = true;
+    real_y = sent_y + wrap(yaw - sent_y);
+    real_p = pitch;
+    send(env, self, *rot);
 }
 
 void hold() {
