@@ -40,6 +40,9 @@ constexpr float kBackDone = 0.5f;
 constexpr float kMaxStep = 0.05f;
 constexpr double kDegrees = 180.0 / 3.14159265358979323846;
 constexpr float kArmRate = 20.0f;
+constexpr double kAirStep = 0.02;
+constexpr size_t kLookSpan = 9;
+constexpr double kBrakeSpeed = 0.15;
 const char* const kMoveKeys[] = {"key.forward", "key.back", "key.left", "key.right"};
 
 float unit = 0.0f;
@@ -56,6 +59,10 @@ bool fresh_start = false;
 bool fixing = false;
 float flicked = 0.0f;
 bool facing = false;
+bool claimed = false;
+double drifting[2] = {};
+bool braking = false;
+double brake_dir[2] = {};
 
 struct Pose {
     float body = 0.0f;
@@ -75,6 +82,7 @@ Swap swap;
 bool arms_learned = false;
 jfieldID arm_fids[4] = {};
 jfieldID head_fid = nullptr;
+std::string head_field = "none";
 float arm_yaw = 0.0f;
 float arm_pitch = 0.0f;
 Clock::time_point arm_time;
@@ -161,16 +169,25 @@ bool learn_arms_in(JNIEnv* env, jclass cls, const player::Rotations& rot) {
     return false;
 }
 
-bool look_shaped(const std::vector<class_patch::Instruction>& code) {
-    return code.size() > 12 && code[0].op == 0x23 && code[1].op == 0x0C && code[2].op == 0x95;
+size_t look_start(const std::vector<class_patch::Instruction>& code) {
+    size_t idx = 0;
+
+    while(idx + 2 < code.size() && !(code[idx].op == 0x23 && code[idx + 1].op == 0x0C && code[idx + 2].op == 0x95)) {
+        idx++;
+    }
+
+    return idx + 3;
 }
 
-std::string look_yaw(const std::vector<class_patch::Instruction>& code, const player::Rotations& rot) {
-    for(size_t idx = 3; idx < 12; idx++) {
-        bool read = code[idx].op == 0xB4 && code[idx].desc == "F" && code[idx].name != rot.names[player::Pitch];
+std::string head_name(const std::vector<class_patch::Instruction>& code, const player::Rotations& rot) {
+    size_t start = look_start(code);
 
-        if(read) {
-            return code[idx].name;
+    for(size_t idx = start; idx < std::min(start + kLookSpan, code.size()); idx++) {
+        const std::string& name = code[idx].name;
+        bool read = code[idx].op == 0xB4 && code[idx].desc == "F";
+
+        if(read && name != rot.names[player::Pitch] && name != rot.names[player::Yaw]) {
+            return name;
         }
     }
 
@@ -184,10 +201,11 @@ bool learn_head_in(JNIEnv* env, jclass cls, const player::Rotations& rot) {
         }
 
         std::vector<class_patch::Instruction> code = class_patch::live_code(jni_util::jvmti(env), cls, method.id);
-        std::string name = look_shaped(code) ? look_yaw(code, rot) : "";
+        std::string name = head_name(code, rot);
 
         if(!name.empty()) {
             head_fid = jni_util::field_id(env, cls, name.c_str(), "F");
+            head_field = head_fid ? name : "";
             return head_fid != nullptr;
         }
     }
@@ -210,7 +228,7 @@ void learn_arms(JNIEnv* env, jobject self, const player::Rotations& rot) {
     });
     jni_util::clear(env);
     env->DeleteLocalRef(cls);
-    wraith_log << "[Wraith] Silent view: arms=" << arms_ready() << " look=" << (head_fid != nullptr) << std::endl;
+    wraith_log << "[Wraith] Silent view: arms=" << arms_ready() << " head=" << head_field << std::endl;
 }
 
 float committed(const Spring& spring, float diff) {
@@ -325,11 +343,30 @@ Move best_move(const double goal[2], float real) {
     return best;
 }
 
+void correct(const Move& wanted, double goal[2]) {
+    if(wanted.strafe != 0) {
+        return;
+    }
+
+    double aside = drifting[0] * goal[1] - drifting[1] * goal[0];
+    double back = std::clamp(aside / kAirStep, -1.0, 1.0);
+    double ahead[2] = {goal[0], goal[1]};
+    goal[0] -= ahead[1] * back;
+    goal[1] += ahead[0] * back;
+}
+
 Move closest_move(const Move& wanted, float cam, float real) {
     double goal[2];
     heading(wanted, cam, goal);
+    correct(wanted, goal);
 
     return best_move(goal, real);
+}
+
+Move brake_move() {
+    bool still = brake_dir[0] == 0.0 && brake_dir[1] == 0.0;
+
+    return still ? Move{0, 0} : best_move(brake_dir, sent_y);
 }
 
 void press_move(JNIEnv* env, const Move& move) {
@@ -358,8 +395,8 @@ void move_fix(JNIEnv* env) {
     Move wanted = wanted_move(env);
     jni_util::drop(env, {screen});
 
-    if(on && (wanted.forward || wanted.strafe)) {
-        press_move(env, closest_move(wanted, camera_split::yaw(), sent_y));
+    if(on && (braking || wanted.forward || wanted.strafe)) {
+        press_move(env, braking ? brake_move() : closest_move(wanted, camera_split::yaw(), sent_y));
         fixing = true;
         return;
     }
@@ -480,10 +517,13 @@ void frame(JNIEnv* env, const world_render::View& view) {
         finish(env, self, *rot, true);
     }
 
+    claimed = claimed && request.fresh;
     request.fresh = false;
     request.held = false;
     jni_util::drop(env, {self});
     move_fix(env);
+    std::fill(drifting, drifting + 2, 0.0);
+    braking = false;
 }
 
 float* arm_slot(int axis) {
@@ -577,6 +617,13 @@ void angles_to(const double eye[3], const double point[3], float& yaw, float& pi
     pitch = static_cast<float>(-std::atan2(dy, flat) * kDegrees);
 }
 
+bool wish(JNIEnv* env, float yaw, double out[2]) {
+    Move wanted = wanted_move(env);
+    heading(wanted, yaw, out);
+
+    return wanted.forward != 0 || wanted.strafe != 0;
+}
+
 void walk(JNIEnv* env, const double dir[2], float yaw) {
     press_move(env, best_move(dir, yaw));
 }
@@ -585,7 +632,11 @@ void stop_walk(JNIEnv* env) {
     release_moves(env);
 }
 
-bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel, bool keep_move) {
+bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, const Feel& feel, bool keep_move, bool urgent) {
+    if(claimed && !urgent) {
+        return false;
+    }
+
     if(!world_render::ready(env, frame) || !world_render::frame_start(env, swap_in)) {
         return false;
     }
@@ -596,6 +647,7 @@ bool aim(JNIEnv* env, jobject self, float yaw, float pitch, float h, float v, co
 
     request = {true, false, yaw, std::clamp(pitch, -90.0f, 90.0f), h, v, feel, keep_move};
     back_speed = std::max(h, 1.0f);
+    claimed = urgent;
 
     return true;
 }
@@ -649,7 +701,24 @@ void hold() {
     request.held = active();
 }
 
+void straighten(const double delta[3]) {
+    drifting[0] = delta[0];
+    drifting[1] = delta[2];
+}
+
+void brake(const double delta[3]) {
+    double speed = std::hypot(delta[0], delta[2]);
+    bool slow = speed < kBrakeSpeed;
+    brake_dir[0] = slow ? 0.0 : -delta[0] / speed;
+    brake_dir[1] = slow ? 0.0 : -delta[2] / speed;
+    braking = true;
+}
+
 void shift(float yaw, float pitch) {
+    if(claimed) {
+        return;
+    }
+
     real_y += yaw;
     real_p = std::clamp(real_p + pitch, -90.0f, 90.0f);
 }
@@ -687,15 +756,17 @@ float gap() {
 }
 
 void end_frame(JNIEnv* env) {
-    jobject self = swap.on ? Game::instance().local_player(env) : nullptr;
+    bool posing = flicked != 0.0f || facing;
+    bool turned = swap.on || (active() && head_fid && !posing);
+    jobject self = turned ? Game::instance().local_player(env) : nullptr;
     const player::Rotations* rot = self ? player::rotations(env, self) : nullptr;
 
-    if(rot) {
+    if(rot && swap.on) {
         write_view(env, self, *rot, swap.rot, swap.arm);
     }
 
     if(rot && head_fid) {
-        env->SetFloatField(self, head_fid, swap.rot[player::Yaw]);
+        env->SetFloatField(self, head_fid, current(env, self, *rot, player::Yaw));
     }
 
     swap.on = false;

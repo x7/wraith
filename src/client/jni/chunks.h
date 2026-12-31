@@ -14,12 +14,15 @@
 namespace wraith::chunks {
 constexpr int kSectionSize = 4096;
 constexpr int kSections = 16;
+constexpr int kWorldHeight = kSections * 16;
 
 using Section = std::vector<uint16_t>;
 using Column = std::array<Section, kSections>;
+using ColumnCache = std::map<std::pair<int, int>, Column>;
 
 bool ready(JNIEnv* env);
 bool read(JNIEnv* env, jobject world, int chunk_x, int chunk_z, Column& column);
+uint16_t block_at(JNIEnv* env, jobject world, ColumnCache& cache, int x, int y, int z);
 
 inline int block_id(uint16_t block) {
     return block >> 4;

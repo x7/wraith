@@ -115,6 +115,7 @@ jmethodID flag_getters[FlagCount] = {};
 
 bool state_resolved = false;
 jfieldID on_ground_fid = nullptr;
+jfieldID against_wall_fid = nullptr;
 jfieldID hurt_time_fid = nullptr;
 bool types_learned = false;
 jclass living_class = nullptr;
@@ -271,6 +272,7 @@ void resolve_state(JNIEnv* env, jobject player) {
     McNames& names = McNames::instance();
     jclass cls = env->GetObjectClass(player);
     on_ground_fid = jni_util::field_id(env, cls, names.on_ground_field, "Z");
+    against_wall_fid = jni_util::field_id(env, cls, names.against_wall_field, "Z");
     hurt_time_fid = jni_util::field_id(env, cls, names.hurt_time_field, "I");
     env->DeleteLocalRef(cls);
 }
@@ -1148,6 +1150,14 @@ bool on_ground(JNIEnv* env, jobject player) {
     }
 
     return on_ground_fid && env->GetBooleanField(player, on_ground_fid);
+}
+
+bool against_wall(JNIEnv* env, jobject player) {
+    if(!state_resolved) {
+        resolve_state(env, player);
+    }
+
+    return against_wall_fid && env->GetBooleanField(player, against_wall_fid);
 }
 
 int hurt_time(JNIEnv* env, jobject player) {

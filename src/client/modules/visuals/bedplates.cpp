@@ -68,13 +68,11 @@ struct Look {
     bool flat;
 };
 
-using ColumnCache = std::map<std::pair<int, int>, chunks::Column>;
 
 constexpr int kBed = 26;
 constexpr int kAir = 0;
 constexpr int kChunksPerUpdate = 2;
 constexpr int kMaxLayers = 48;
-constexpr int kWorldHeight = chunks::kSections * 16;
 constexpr double kPlateLift = 0.8;
 constexpr float kFadeShare = 0.2f;
 constexpr int kSides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -151,24 +149,6 @@ uint16_t look_key(uint16_t block) {
     return static_cast<uint16_t>(chunks::block_id(block) << 4);
 }
 
-uint16_t block_at(JNIEnv* env, jobject world, ColumnCache& cache, int x, int y, int z) {
-    if(y < 0 || y >= kWorldHeight) {
-        return 0;
-    }
-
-    std::pair<int, int> key = {x >> 4, z >> 4};
-    auto it = cache.find(key);
-
-    if(it == cache.end()) {
-        it = cache.emplace(key, chunks::Column{}).first;
-        chunks::read(env, world, key.first, key.second, it->second);
-    }
-
-    const chunks::Section& section = it->second[y >> 4];
-
-    return section.empty() ? 0 : section[chunks::block_index(x, y, z)];
-}
-
 int flat_distance(BlockPos from, int x, int z) {
     return std::abs(x - from.x) + std::abs(z - from.z);
 }
@@ -181,7 +161,7 @@ uint16_t most_common(const std::map<uint16_t, int>& counts) {
     return best->first;
 }
 
-void count_ring(JNIEnv* env, jobject world, ColumnCache& cache, const Bed& bed, int y, int radius, std::map<uint16_t, int>& counts, int& spots) {
+void count_ring(JNIEnv* env, jobject world, chunks::ColumnCache& cache, const Bed& bed, int y, int radius, std::map<uint16_t, int>& counts, int& spots) {
     int ring = radius == 0 ? 1 : radius * 4;
 
     for(int idx = 0; idx < ring * 2; idx++) {
@@ -200,7 +180,7 @@ void count_ring(JNIEnv* env, jobject world, ColumnCache& cache, const Bed& bed, 
             continue;
         }
 
-        uint16_t block = block_at(env, world, cache, x, y, z);
+        uint16_t block = chunks::block_at(env, world, cache, x, y, z);
         int id = chunks::block_id(block);
         spots += id == kBed ? 0 : 1;
 
@@ -210,7 +190,7 @@ void count_ring(JNIEnv* env, jobject world, ColumnCache& cache, const Bed& bed, 
     }
 }
 
-std::vector<uint16_t> read_layers(JNIEnv* env, jobject world, ColumnCache& cache, const Bed& bed) {
+std::vector<uint16_t> read_layers(JNIEnv* env, jobject world, chunks::ColumnCache& cache, const Bed& bed) {
     std::vector<uint16_t> layers;
 
     for(int layer = 1; layer <= kMaxLayers; layer++) {
@@ -237,13 +217,13 @@ std::vector<uint16_t> read_layers(JNIEnv* env, jobject world, ColumnCache& cache
     return layers;
 }
 
-void add_bed(JNIEnv* env, jobject world, ColumnCache& cache, BlockPos pos, std::vector<Bed>& beds) {
+void add_bed(JNIEnv* env, jobject world, chunks::ColumnCache& cache, BlockPos pos, std::vector<Bed>& beds) {
     BlockPos partner = pos;
 
     for(const auto& side : kSides) {
         BlockPos next = {pos.x + side[0], pos.y, pos.z + side[1]};
 
-        if(chunks::block_id(block_at(env, world, cache, next.x, next.y, next.z)) == kBed) {
+        if(chunks::block_id(chunks::block_at(env, world, cache, next.x, next.y, next.z)) == kBed) {
             partner = next;
             break;
         }
@@ -263,7 +243,7 @@ void add_bed(JNIEnv* env, jobject world, ColumnCache& cache, BlockPos pos, std::
 
 std::vector<Bed> find_beds(JNIEnv* env, jobject world, int chunk_x, int chunk_z) {
     static chunks::Column column;
-    ColumnCache cache;
+    chunks::ColumnCache cache;
     std::vector<Bed> beds;
     chunks::read(env, world, chunk_x, chunk_z, column);
 

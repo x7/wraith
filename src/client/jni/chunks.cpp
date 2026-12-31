@@ -219,4 +219,22 @@ bool read(JNIEnv* env, jobject world, int chunk_x, int chunk_z, Column& column) 
 
     return loaded;
 }
+
+uint16_t block_at(JNIEnv* env, jobject world, ColumnCache& cache, int x, int y, int z) {
+    if(y < 0 || y >= kWorldHeight) {
+        return 0;
+    }
+
+    std::pair<int, int> key = {x >> 4, z >> 4};
+    auto it = cache.find(key);
+
+    if(it == cache.end()) {
+        it = cache.emplace(key, Column{}).first;
+        read(env, world, key.first, key.second, it->second);
+    }
+
+    const Section& section = it->second[y >> 4];
+
+    return section.empty() ? 0 : section[block_index(x, y, z)];
+}
 }

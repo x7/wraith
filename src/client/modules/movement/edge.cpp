@@ -83,6 +83,24 @@ bool ready(JNIEnv* env, jobject self, jobject world) {
     return world && colliding && box_ctor && is_empty;
 }
 
+Space space(JNIEnv* env, jobject self, jobject world, const double min[3], const double max[3]) {
+    if(!ready(env, self, world)) {
+        return Space::Unknown;
+    }
+
+    jobject probe = env->NewObject(box_class, box_ctor, min[0], min[1], min[2], max[0], max[1], max[2]);
+    jobject hits = probe ? env->CallObjectMethod(world, colliding, self, probe) : nullptr;
+    bool open = hits && env->CallBooleanMethod(hits, is_empty);
+    bool known = hits != nullptr;
+    jni_util::drop(env, {hits, probe});
+
+    if(jni_util::clear(env) || !known) {
+        return Space::Unknown;
+    }
+
+    return open ? Space::Open : Space::Filled;
+}
+
 bool open_below(JNIEnv* env, jobject self, jobject world, double dx, double dz, Probe shape) {
     double min[3] = {};
     double max[3] = {};
@@ -95,19 +113,13 @@ bool open_below(JNIEnv* env, jobject self, jobject world, double dx, double dz, 
     double cz = (min[2] + max[2]) * 0.5 + dz;
     double hx = shape == Probe::Footprint ? (max[0] - min[0]) * 0.5 : kProbe;
     double hz = shape == Probe::Footprint ? (max[2] - min[2]) * 0.5 : kProbe;
-    jobject probe = env->NewObject(box_class, box_ctor, cx - hx, min[1] - 1.0, cz - hz, cx + hx, min[1] - kGap, cz + hz);
-    jobject hits = probe ? env->CallObjectMethod(world, colliding, self, probe) : nullptr;
-    bool open = hits && env->CallBooleanMethod(hits, is_empty);
-    jni_util::drop(env, {hits, probe});
+    const double lo[3] = {cx - hx, min[1] - 1.0, cz - hz};
+    const double hi[3] = {cx + hx, min[1] - kGap, cz + hz};
 
-    return !jni_util::clear(env) && open;
+    return space(env, self, world, lo, hi) == Space::Open;
 }
 
 bool solid(JNIEnv* env, jobject self, jobject world, const int cell[3]) {
-    if(!ready(env, self, world)) {
-        return false;
-    }
-
     double lo[3];
     double hi[3];
 
@@ -116,12 +128,7 @@ bool solid(JNIEnv* env, jobject self, jobject world, const int cell[3]) {
         hi[k] = cell[k] + 1.0 - kGap;
     }
 
-    jobject probe = env->NewObject(box_class, box_ctor, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
-    jobject hits = probe ? env->CallObjectMethod(world, colliding, self, probe) : nullptr;
-    bool filled = hits && !env->CallBooleanMethod(hits, is_empty);
-    jni_util::drop(env, {hits, probe});
-
-    return !jni_util::clear(env) && filled;
+    return space(env, self, world, lo, hi) == Space::Filled;
 }
 
 bool looking_down(JNIEnv* env, jobject self) {

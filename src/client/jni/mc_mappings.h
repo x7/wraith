@@ -76,6 +76,7 @@ struct McNames {
     const char* motion_x_field = nullptr;
     const char* motion_z_field = nullptr;
     const char* on_ground_field = nullptr;
+    const char* against_wall_field = nullptr;
     const char* hurt_time_field = nullptr;
     const char* jump_ticks_field = nullptr;
     const char* potion_map_field = nullptr;

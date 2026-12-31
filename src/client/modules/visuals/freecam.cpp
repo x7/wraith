@@ -6,6 +6,7 @@
 #include "../../jni/game.h"
 #include "../../jni/jni_util.h"
 #include "../../jni/mc_mappings.h"
+#include "../../jni/move_input.h"
 #include "../../jni/player.h"
 #include "../../jni/world_render.h"
 
@@ -49,7 +50,6 @@ bool patch_tried = false;
 bool patched = false;
 
 jfieldID view_fid = nullptr;
-jfieldID input_fid = nullptr;
 jobject camera = nullptr;
 jobject body = nullptr;
 jobject saved_input = nullptr;
@@ -148,39 +148,6 @@ void learn_view(JNIEnv* env, jobject self) {
     });
     env->DeleteLocalRef(cls);
     wraith_log << "[Wraith] Freecam: view=" << (view_fid != nullptr) << std::endl;
-}
-
-void learn_input(JNIEnv* env, jobject self) {
-    McNames& names = McNames::instance();
-    jclass cls = names.movement_input_field ? env->GetObjectClass(self) : nullptr;
-    input_fid = cls ? jni_util::field_id(env, cls, names.movement_input_field, names.movement_input_sig) : nullptr;
-    jni_util::clear(env);
-    jni_util::drop(env, {cls});
-}
-
-jclass base_class(JNIEnv* env, jobject obj) {
-    jclass cls = env->GetObjectClass(obj);
-    jclass parent = env->GetSuperclass(cls);
-    jclass grand = parent ? env->GetSuperclass(parent) : nullptr;
-
-    while(grand) {
-        env->DeleteLocalRef(cls);
-        cls = parent;
-        parent = grand;
-        grand = env->GetSuperclass(parent);
-    }
-
-    jni_util::drop(env, {parent});
-
-    return cls;
-}
-
-jobject idle_input(JNIEnv* env, jobject current) {
-    jclass base = base_class(env, current);
-    jobject idle = env->AllocObject(base);
-    env->DeleteLocalRef(base);
-
-    return jni_util::clear(env) ? nullptr : idle;
 }
 
 void read_angles(JNIEnv* env, jobject entity, float& yaw, float& pitch) {
@@ -382,10 +349,7 @@ bool usable(JNIEnv* env, jobject self) {
         learn_view(env, self);
     }
 
-    if(!input_fid) {
-        learn_input(env, self);
-    }
-
+    jfieldID input_fid = move_input::field(env, self);
     bool placed = world_render::prepare(env) && world_render::position(env, self, 1.0f, cam_pos);
     bool turns = player::rotations(env, self) != nullptr;
     bool hooked = world_render::frame_start(env, on_frame);
@@ -404,8 +368,10 @@ bool start(JNIEnv* env, jobject self) {
         return false;
     }
 
+    move_input::release(env);
+    jfieldID input_fid = move_input::field(env, self);
     jobject current = env->GetObjectField(self, input_fid);
-    jobject idle = current ? idle_input(env, current) : nullptr;
+    jobject idle = current ? move_input::blank(env, current) : nullptr;
     jobject copy = idle ? clone(env, self) : nullptr;
 
     if(!copy) {
@@ -435,7 +401,7 @@ void stop(JNIEnv* env, jobject self) {
     }
 
     if(env->IsSameObject(self, body)) {
-        env->SetObjectField(body, input_fid, saved_input);
+        env->SetObjectField(body, move_input::field(env, body), saved_input);
     }
 
     jni_util::drop_global(env, {camera, body, saved_input});

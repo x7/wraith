@@ -291,6 +291,16 @@ const Names kOnGround = {
     .vanilla_1_8_9 = "C",
 };
 
+const Names kAgainstWall = {
+    .mcp = "isCollidedHorizontally",
+    .srg = "field_70123_F",
+    .oneclient = "f_76585361",
+    .cheatbreaker_1_7_10 = "IlllllIIIIIIIIlllIIIllIII",
+    .cheatbreaker_1_8_9 = "IllIIIIlIllIllIIIllIlIIIl",
+    .vanilla_1_7_10 = "E",
+    .vanilla_1_8_9 = "D",
+};
+
 const Names kHurtTime = {
     .mcp = "hurtTime",
     .srg = "field_70737_aN",
@@ -874,6 +884,7 @@ bool McNames::detect_player(JNIEnv* env, jvmtiEnv* jvmti, const ju::FieldInfo& f
     motion_x_field = store(pick_member(entity_fields, kMotionX, "D", false));
     motion_z_field = store(pick_member(entity_fields, kMotionZ, "D", false));
     on_ground_field = store(pick_member(entity_fields, kOnGround, "Z", false));
+    against_wall_field = store(pick_member(entity_fields, kAgainstWall, "Z", false));
     hurt_time_field = store(pick_member(living_fields, kHurtTime, "I", false));
     jump_ticks_field = store(pick_member(living_fields, kJumpTicks, "I", false));
 

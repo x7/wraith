@@ -6,10 +6,9 @@
 #include "../../jni/jni_util.h"
 #include "../../jni/player.h"
 #include "../movement/edge.h"
-#include "items.h"
 #include "pacer.h"
+#include "placing.h"
 
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <vector>
@@ -36,24 +35,13 @@ Module create() {
 
 RegisterModule registration(create);
 
-using Cell = std::array<int, 3>;
+using placing::Cell;
+using placing::Face;
 using Clock = std::chrono::steady_clock;
-
-struct Face {
-    Cell target;
-    Cell support;
-    int axis;
-    int side;
-};
 
 struct Shape {
     int lo[3];
     int hi[3];
-};
-
-struct Dir {
-    int axis;
-    int side;
 };
 
 struct Scene {
@@ -82,18 +70,12 @@ struct Stats {
     bool blocks = true;
 };
 
-constexpr double kEyeHeight = 1.62;
-constexpr double kDegrees = 180.0 / 3.14159265358979323846;
-constexpr double kInset = 0.001;
-constexpr double kReach = 4.5;
-constexpr double kOnFace = 0.01;
 constexpr float kSpread = 0.25f;
 constexpr auto kStuck = std::chrono::seconds(3);
 constexpr int kFallScan = 4;
 constexpr auto kRetry = std::chrono::milliseconds(300);
 constexpr float kSlack = 2.0f;
 constexpr double kFit = 0.19;
-const Dir kDirs[] = {{1, 1}, {0, 1}, {0, -1}, {2, 1}, {2, -1}, {1, -1}};
 
 bool running = false;
 bool centering = false;
@@ -116,8 +98,8 @@ Shape occupied(const double min[3], const double max[3]) {
     Shape out;
 
     for(int k = 0; k < 3; k++) {
-        out.lo[k] = static_cast<int>(std::floor(min[k] + kInset));
-        out.hi[k] = static_cast<int>(std::floor(max[k] - kInset));
+        out.lo[k] = static_cast<int>(std::floor(min[k] + placing::kInset));
+        out.hi[k] = static_cast<int>(std::floor(max[k] - placing::kInset));
     }
 
     return out;
@@ -167,54 +149,11 @@ std::vector<Cell> build_plan(const Shape& s) {
     return out;
 }
 
-bool intersects(const Cell& cell, const double min[3], const double max[3]) {
-    for(int k = 0; k < 3; k++) {
-        if(cell[k] >= max[k] - kInset || cell[k] + 1.0 <= min[k] + kInset) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-double face_plane(const Face& face) {
-    return face.support[face.axis] + (face.side > 0 ? 1.0 : 0.0);
-}
-
-void face_point(const Face& face, const float spread[2], double out[3]) {
-    int idx = 0;
-
-    for(int k = 0; k < 3; k++) {
-        bool across = k != face.axis;
-        out[k] = across ? face.target[k] + 0.5 + spread[idx] : face_plane(face);
-        idx += across ? 1 : 0;
-    }
-}
-
-double distance(const double a[3], const double b[3]) {
-    double sum = 0.0;
-
-    for(int k = 0; k < 3; k++) {
-        sum += (a[k] - b[k]) * (a[k] - b[k]);
-    }
-
-    return std::sqrt(sum);
-}
-
-bool usable_face(JNIEnv* env, jobject self, jobject world, const Face& face, const double eye[3]) {
-    double point[3];
-    face_point(face, jitter, point);
-    bool facing = (eye[face.axis] - face_plane(face)) * face.side > kInset;
-
-    return facing && distance(eye, point) <= kReach && edge::solid(env, self, world, face.support.data());
-}
-
 bool face_for(JNIEnv* env, jobject self, jobject world, const Cell& target, const double eye[3], Face& out) {
-    for(const Dir& dir : kDirs) {
-        Face face = {target, target, dir.axis, dir.side};
-        face.support[dir.axis] -= dir.side;
+    for(const placing::Dir& dir : placing::kDirs) {
+        Face face = placing::face_on(target, dir);
 
-        if(usable_face(env, self, world, face, eye)) {
+        if(placing::usable_face(env, self, world, face, jitter, eye)) {
             out = face;
             return true;
         }
@@ -224,7 +163,7 @@ bool face_for(JNIEnv* env, jobject self, jobject world, const Cell& target, cons
 }
 
 bool open_cell(JNIEnv* env, jobject self, jobject world, const Cell& cell, const double min[3], const double max[3]) {
-    return !intersects(cell, min, max) && !edge::solid(env, self, world, cell.data());
+    return !placing::intersects(cell, min, max) && !edge::solid(env, self, world, cell.data());
 }
 
 int remaining(JNIEnv* env, jobject self, jobject world) {
@@ -249,21 +188,6 @@ bool stalled(int left) {
     return now - progress > kStuck;
 }
 
-bool hold_block(JNIEnv* env, jobject self) {
-    int slot = player::held_slot(env, self);
-    int count = 0;
-    jobject stack = player::hotbar_stack(env, self, slot);
-    bool ready = items::placeable(env, stack, count);
-    jni_util::drop(env, {stack});
-    int next = ready ? slot : items::block_slot(env, self, slot);
-
-    if(next >= 0 && next != slot) {
-        player::select_slot(env, self, next);
-    }
-
-    return next >= 0;
-}
-
 void press_jump(JNIEnv* env, bool want) {
     Input& input = Input::instance();
     jobject key = input.keybind("key.jump");
@@ -285,17 +209,6 @@ bool locked(const Cell& cell) {
     return cell == clicked && Clock::now() - clicked_at < kRetry;
 }
 
-float turn_cost(const Scene& scene, const Face& face) {
-    const float center[2] = {0.0f, 0.0f};
-    double point[3];
-    float yaw = 0.0f;
-    float pitch = 0.0f;
-    face_point(face, center, point);
-    rotation::angles_to(scene.eye, point, yaw, pitch);
-
-    return std::fabs(rotation::wrap(yaw - scene.from[0])) + std::fabs(pitch - scene.from[1]);
-}
-
 void consider(const Scene& scene, const Cell& cell, Pick& best) {
     Face face;
     bool open = open_cell(scene.env, scene.self, scene.world, cell, scene.box[0], scene.box[1]);
@@ -304,7 +217,8 @@ void consider(const Scene& scene, const Cell& cell, Pick& best) {
         return;
     }
 
-    float cost = locked(cell) ? -1.0f : turn_cost(scene, face);
+    const float center[2] = {0.0f, 0.0f};
+    float cost = locked(cell) ? -1.0f : placing::turn_cost(face, center, scene.eye, scene.from);
 
     if(cost < best.cost) {
         best = {face, cost, true};
@@ -338,49 +252,10 @@ void aim_at(JNIEnv* env, Module& module, jobject self, const Face& face, const d
     double point[3];
     float yaw = 0.0f;
     float pitch = 0.0f;
-    face_point(face, jitter, point);
+    placing::face_point(face, jitter, point);
     rotation::angles_to(eye, point, yaw, pitch);
     float speed = module.setting("Rotation Speed")->float_val;
     stats.aimed += rotation::aim(env, self, yaw, pitch, speed, speed, rotation::kPlace) ? 1 : 0;
-}
-
-bool within_face(const Face& face, const double hit[3]) {
-    for(int k = 0; k < 3; k++) {
-        bool on_plane = k == face.axis && std::fabs(hit[k] - face_plane(face)) < kOnFace;
-        bool across = k != face.axis && hit[k] >= face.support[k] - kOnFace && hit[k] <= face.support[k] + 1.0 + kOnFace;
-
-        if(!on_plane && !across) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-bool looking_at(const Face& face, const double eye[3]) {
-    double yaw = rotation::sent_yaw() / kDegrees;
-    double pitch = rotation::sent_pitch() / kDegrees;
-    double dir[3] = {-std::sin(yaw) * std::cos(pitch), -std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
-
-    if(!rotation::active() || std::fabs(dir[face.axis]) < kInset) {
-        return false;
-    }
-
-    double t = (face_plane(face) - eye[face.axis]) / dir[face.axis];
-    double hit[3];
-
-    for(int k = 0; k < 3; k++) {
-        hit[k] = eye[k] + dir[k] * t;
-    }
-
-    return t > 0.0 && t <= kReach && within_face(face, hit);
-}
-
-void facing(JNIEnv* env, jobject self, float out[2]) {
-    const player::Rotations* rot = player::rotations(env, self);
-    bool live = rotation::active() || !rot;
-    out[0] = live ? rotation::sent_yaw() : env->GetFloatField(self, rot->fids[player::Yaw]);
-    out[1] = live ? rotation::sent_pitch() : env->GetFloatField(self, rot->fids[player::Pitch]);
 }
 
 void center(JNIEnv* env, const double box[2][3], float yaw) {
@@ -403,9 +278,9 @@ void center(JNIEnv* env, const double box[2][3], float yaw) {
 }
 
 void place_next(JNIEnv* env, Module& module, jobject self, jobject world, const double box[2][3]) {
-    double eye[3] = {(box[0][0] + box[1][0]) / 2.0, box[0][1] + kEyeHeight, (box[0][2] + box[1][2]) / 2.0};
+    double eye[3] = {(box[0][0] + box[1][0]) / 2.0, box[0][1] + placing::kEyeHeight, (box[0][2] + box[1][2]) / 2.0};
     Scene scene = {env, self, world, box, eye, {}};
-    facing(env, self, scene.from);
+    placing::facing(env, self, scene.from);
     center(env, box, scene.from[0]);
     Face face;
     bool found = pick_face(scene, face);
@@ -418,19 +293,17 @@ void place_next(JNIEnv* env, Module& module, jobject self, jobject world, const 
 
     stats.found++;
     aim_at(env, module, self, face, eye);
-    jobject use = Input::instance().keybind("key.use");
-    bool on_target = looking_at(face, eye) && rotation::gap() < kSlack;
+    bool on_target = placing::looking_at(face, eye) && rotation::gap() < kSlack;
     stats.seen += on_target ? 1 : 0;
 
     Clock::time_point now = Clock::now();
     bool retry = face.target != clicked || now - clicked_at > kRetry;
 
-    if(use && retry && pace.due() && on_target) {
+    if(retry && pace.due() && on_target) {
         stats.clicks++;
         clicked = face.target;
         clicked_at = now;
-        Input::instance().click_keybind(env, use);
-        Input::instance().release_keybind(env, "key.use");
+        placing::click(env);
         pace.schedule(*module.setting("Place Delay"));
     }
 }
@@ -486,16 +359,6 @@ void begin(JNIEnv* env, jobject self) {
     clicked = {0, -1000, 0};
 }
 
-void drop_clicks(JNIEnv* env) {
-    Input& input = Input::instance();
-    jobject use = input.keybind("key.use");
-
-    if(use) {
-        input.clear_presses(env, use);
-        input.release_keybind(env, "key.use");
-    }
-}
-
 void stop(JNIEnv* env, jobject self) {
     wraith_log << "[Wraith] Block In: stopped left=" << stats.left << " moved=" << stats.moved << " stuck=" << stats.stuck
                << " blocks=" << stats.blocks << " found=" << stats.found << " aimed=" << stats.aimed << " seen=" << stats.seen
@@ -503,7 +366,7 @@ void stop(JNIEnv* env, jobject self) {
     running = false;
     has_aim = false;
     press_jump(env, false);
-    drop_clicks(env);
+    placing::drop_clicks(env);
 
     if(centering) {
         rotation::stop_walk(env);
@@ -524,7 +387,7 @@ bool work(JNIEnv* env, Module& module, jobject self) {
     bool placed = world && player::bounds(env, self, box[0], box[1]) && same_columns(column_of(box[0], box[1]), shape);
     int left = placed ? remaining(env, self, world) : 0;
     bool stuck = left > 0 && stalled(left);
-    bool blocks = left > 0 && !stuck && hold_block(env, self);
+    bool blocks = left > 0 && !stuck && placing::hold_block(env, self);
     bool alive = blocks;
     stats.left = left;
     stats.moved = !placed;

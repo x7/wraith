@@ -37,6 +37,7 @@ struct Rotations {
 bool sprinting(JNIEnv* env, jobject player);
 bool sneaking(JNIEnv* env, jobject player);
 bool on_ground(JNIEnv* env, jobject player);
+bool against_wall(JNIEnv* env, jobject player);
 bool invisible(JNIEnv* env, jobject entity);
 bool can_see(JNIEnv* env, jobject self, jobject entity);
 bool horizontal_motion(JNIEnv* env, jobject entity, double out[2]);

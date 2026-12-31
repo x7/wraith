@@ -17,6 +17,7 @@ public:
 
     bool key_down(KeySym key) const;
     bool key_just_pressed(KeySym key) const;
+    bool keys_moved() const;
     bool raw_mouse_clicked(int button) const;
     bool raw_mouse_down(int button) const;
     jobject keybind(const std::string& description) const;
@@ -24,6 +25,7 @@ public:
     void set_keybind_down(JNIEnv* env, jobject binding, bool down);
     bool keybind_held(JNIEnv* env, jobject binding);
     bool held(JNIEnv* env, const std::string& description);
+    bool pressed(JNIEnv* env, const std::string& description) const;
     void release_keybind(JNIEnv* env, const std::string& description);
     void hold_up(const std::string& description, bool on);
     bool is_held_up(const std::string& description) const;

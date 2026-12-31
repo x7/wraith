@@ -2,6 +2,7 @@
 
 #include "../module.h"
 
+#include <algorithm>
 #include <chrono>
 
 namespace wraith {
@@ -15,11 +16,17 @@ public:
         next = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     }
 
+    void follow(float cps) {
+        auto gap = std::chrono::milliseconds(static_cast<int>(1000.0f / std::max(cps, 1.0f)));
+        next = std::max(next, std::chrono::steady_clock::now() - kTick) + gap;
+    }
+
     bool due() const {
         return std::chrono::steady_clock::now() >= next;
     }
 
 private:
+    static constexpr std::chrono::milliseconds kTick{50};
     std::chrono::steady_clock::time_point next;
 };
 }

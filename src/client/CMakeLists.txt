@@ -52,6 +52,10 @@ set(CLIENT_SOURCES
     jni/camera_split.cpp
     jni/class_patch.cpp
     jni/mouse_over_patch.cpp
+    jni/move_input.cpp
+    jni/own_sprint.cpp
+    jni/sprint_zoom.cpp
+    jni/click_lock.cpp
     jni/inventory.cpp
     jni/player.cpp
     jni/tab_list.cpp
@@ -96,6 +100,7 @@ set(CLIENT_SOURCES
     modules/utility/block_in.cpp
     modules/utility/bridge_assist.cpp
     modules/utility/chest_stealer.cpp
+    modules/utility/clutch.cpp
     modules/utility/fake_lag.cpp
     modules/utility/fast_mine.cpp
     modules/utility/fast_place.cpp
@@ -108,6 +113,7 @@ set(CLIENT_SOURCES
     modules/utility/no_hit_delay.cpp
     modules/utility/no_use_delay.cpp
     modules/utility/ping_fix.cpp
+    modules/utility/placing.cpp
     modules/utility/timer.cpp
     modules/visuals/anti_debuff.cpp
     modules/visuals/bedplates.cpp

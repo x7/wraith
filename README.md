@@ -143,6 +143,7 @@ Blink<br>
 Block In<br>
 Bridge Assist<br>
 Chest Stealer<br>
+Clutch<br>
 Fake Lag<br>
 Fast Mine<br>
 Fast Place<br>

@@ -803,12 +803,22 @@ bool Input::held(JNIEnv* env, const std::string& description) {
     return binding && !held_up.count(description) && keybind_held(env, binding);
 }
 
+bool Input::pressed(JNIEnv* env, const std::string& description) const {
+    jobject binding = keybind(description);
+
+    return binding && keybind_pressed_fid && env->GetBooleanField(binding, keybind_pressed_fid);
+}
+
 bool Input::key_down(KeySym key) const {
     return check(current_keys, key);
 }
 
 bool Input::key_just_pressed(KeySym key) const {
     return check(current_keys, key) && !check(previous_keys, key);
+}
+
+bool Input::keys_moved() const {
+    return !std::equal(std::begin(current_keys), std::end(current_keys), std::begin(previous_keys));
 }
 
 bool Input::raw_mouse_clicked(int button) const {
